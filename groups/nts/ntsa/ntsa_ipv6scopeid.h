@@ -39,8 +39,9 @@ typedef bsl::uint32_t Ipv6ScopeId;
 struct Ipv6ScopeIdUtil {
     enum {
         /// The maximum length of the string representation of an IPv6 scope
-        /// ID, not including the null terminator.
-        MAX_LENGTH = 5
+        /// ID, not including the null terminator: the number of decimal
+        /// digits in the largest 32-bit unsigned integer, 4294967295.
+        MAX_LENGTH = 10
     };
 
     /// Encode the specified 'scopeId' to the specified 'destination' having
@@ -51,7 +52,9 @@ struct Ipv6ScopeIdUtil {
 
     /// Load into the specified 'result' the scope ID decoded from the
     /// specified 'source' having the specified 'size'. Return true if the
-    /// 'source' contains a valid port, and false otherwise.
+    /// 'source' contains a valid scope ID, i.e., one or more decimal digits
+    /// whose value is not greater than 4294967295, and false otherwise. Note
+    /// that 'source' need not be null-terminated.
     static bool parse(ntsa::Ipv6ScopeId* result,
                       const char*        source,
                       bsl::size_t        size);

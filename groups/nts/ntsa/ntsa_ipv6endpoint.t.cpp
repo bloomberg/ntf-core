@@ -31,6 +31,9 @@ class Ipv6EndpointTest
   public:
     // TODO
     static void verify();
+
+    // Test formatting: the longest representation, including the scope ID.
+    static void verifyFormattingMaximumLength();
 };
 
 NTSCFG_TEST_FUNCTION(ntsa::Ipv6EndpointTest::verify)
@@ -65,6 +68,29 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6EndpointTest::verify)
         bool valid = ipv6Endpoint.parse("::1]:12345");
         NTSCFG_TEST_FALSE(valid);
     }
+}
+
+NTSCFG_TEST_FUNCTION(ntsa::Ipv6EndpointTest::verifyFormattingMaximumLength)
+{
+    const char k_EXPECTED[] =
+        "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535";
+
+    NTSCFG_TEST_EQ(sizeof k_EXPECTED - 1, ntsa::Ipv6Endpoint::MAX_TEXT_LENGTH);
+
+    ntsa::Ipv6Address address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    address.setScopeId(4294967295U);
+
+    ntsa::Ipv6Endpoint ipv6Endpoint(address, 65535);
+
+    char buffer[ntsa::Ipv6Endpoint::MAX_TEXT_LENGTH + 1];
+    bsl::memset(buffer, 0x7F, sizeof buffer);
+
+    const bsl::size_t size = ipv6Endpoint.format(buffer, sizeof buffer);
+
+    NTSCFG_TEST_EQ(size, sizeof k_EXPECTED - 1);
+    NTSCFG_TEST_EQ(bsl::strcmp(buffer, k_EXPECTED), 0);
+
+    NTSCFG_TEST_EQ(ipv6Endpoint.text(), k_EXPECTED);
 }
 
 }  // close namespace ntsa
