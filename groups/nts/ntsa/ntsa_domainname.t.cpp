@@ -215,186 +215,220 @@ NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyParsing)
         NTSCFG_TEST_FALSE(valid);
     }
 
-#define TEST(value, expectedValid, expectedText)                              \
-    do {                                                                      \
-        ntsa::DomainName domainName;                                          \
-                                                                              \
-        valid = domainName.parse(value);                                      \
-        NTSCFG_TEST_EQ(valid, expectedValid);                                 \
-                                                                              \
-        const bsl::string domain = domainName.text();                         \
-        NTSCFG_TEST_EQ(domain, expectedText);                                 \
-    } while (false)
+    struct Data {
+        int         d_line;
+        const char* d_text;
+        bool        d_valid;
+        const char* d_expectedText;
+    };
 
-    TEST("", false, "");
-    TEST(".", false, "");
-    TEST("-", false, "");
-    TEST("_", false, "");
+    // clang-format off
+    const Data k_DATA[] = {
+        { __LINE__, "",          false, ""          },
+        { __LINE__, ".",         false, ""          },
+        { __LINE__, "-",         false, ""          },
+        { __LINE__, "_",         false, ""          },
 
-    TEST("..", false, "");
-    TEST(".-", false, "");
-    TEST("._", false, "");
+        { __LINE__, "..",        false, ""          },
+        { __LINE__, ".-",        false, ""          },
+        { __LINE__, "._",        false, ""          },
 
-    TEST("-.", false, "");
-    TEST("--", false, "");
-    TEST("-_", false, "");
+        { __LINE__, "-.",        false, ""          },
+        { __LINE__, "--",        false, ""          },
+        { __LINE__, "-_",        false, ""          },
 
-    TEST("_.", false, "");
-    TEST("_-", false, "");
-    TEST("__", false, "");
+        { __LINE__, "_.",        false, ""          },
+        { __LINE__, "_-",        false, ""          },
+        { __LINE__, "__",        false, ""          },
 
-    TEST("foo.", true, "foo.");
-    TEST("FOO.", true, "foo.");
-    TEST(".foo", false, "");
-    TEST(".foo.", false, "");
+        { __LINE__, "foo.",      true,  "foo."      },
+        { __LINE__, "FOO.",      true,  "foo."      },
+        { __LINE__, ".foo",      false, ""          },
+        { __LINE__, ".foo.",     false, ""          },
 
-    TEST("foo-", false, "");
-    TEST("-foo", false, "");
-    TEST("-foo-", false, "");
+        { __LINE__, "foo-",      false, ""          },
+        { __LINE__, "-foo",      false, ""          },
+        { __LINE__, "-foo-",     false, ""          },
 
-    TEST("foo_", false, "");
-    TEST("_foo", false, "");
-    TEST("_foo_", false, "");
+        { __LINE__, "foo_",      false, ""          },
+        { __LINE__, "_foo",      false, ""          },
+        { __LINE__, "_foo_",     false, ""          },
 
-    TEST("foo.bar", true, "foo.bar");
-    TEST("foo.BAR", true, "foo.bar");
-    TEST("FOO.bar", true, "foo.bar");
-    TEST("FOO.BAR", true, "foo.bar");
-    TEST("foo.bar.", true, "foo.bar.");
-    TEST(".foo.bar", false, "");
-    TEST(".foo.bar.", false, "");
+        { __LINE__, "foo.bar",   true,  "foo.bar"   },
+        { __LINE__, "foo.BAR",   true,  "foo.bar"   },
+        { __LINE__, "FOO.bar",   true,  "foo.bar"   },
+        { __LINE__, "FOO.BAR",   true,  "foo.bar"   },
+        { __LINE__, "foo.bar.",  true,  "foo.bar."  },
+        { __LINE__, ".foo.bar",  false, ""          },
+        { __LINE__, ".foo.bar.", false, ""          },
 
-    TEST("foo-bar", true, "foo-bar");
-    TEST("foo-BAR", true, "foo-bar");
-    TEST("FOO-bar", true, "foo-bar");
-    TEST("FOO-BAR", true, "foo-bar");
-    TEST("foo-bar-", false, "");
-    TEST("-foo-bar", false, "");
-    TEST("-foo-bar-", false, "");
+        { __LINE__, "foo-bar",   true,  "foo-bar"   },
+        { __LINE__, "foo-BAR",   true,  "foo-bar"   },
+        { __LINE__, "FOO-bar",   true,  "foo-bar"   },
+        { __LINE__, "FOO-BAR",   true,  "foo-bar"   },
+        { __LINE__, "foo-bar-",  false, ""          },
+        { __LINE__, "-foo-bar",  false, ""          },
+        { __LINE__, "-foo-bar-", false, ""          },
 
-    TEST("foo_bar", true, "foo_bar");
-    TEST("foo_BAR", true, "foo_bar");
-    TEST("FOO_bar", true, "foo_bar");
-    TEST("FOO_BAR", true, "foo_bar");
-    TEST("foo_bar_", false, "");
-    TEST("_foo_bar", false, "");
-    TEST("_foo_bar_", false, "");
+        { __LINE__, "foo_bar",   true,  "foo_bar"   },
+        { __LINE__, "foo_BAR",   true,  "foo_bar"   },
+        { __LINE__, "FOO_bar",   true,  "foo_bar"   },
+        { __LINE__, "FOO_BAR",   true,  "foo_bar"   },
+        { __LINE__, "foo_bar_",  false, ""          },
+        { __LINE__, "_foo_bar",  false, ""          },
+        { __LINE__, "_foo_bar_", false, ""          },
 
-    // Accepted forms that are not technically legal according to RFC 1035.
-    TEST("foo-.bar", true, "foo-.bar");
-    TEST("foo.-bar", true, "foo.-bar");
-    TEST("foo-.-bar", true, "foo-.-bar");
+        // Accepted forms that are not technically legal according to RFC 1035.
+        { __LINE__, "foo-.bar",  true,  "foo-.bar"  },
+        { __LINE__, "foo.-bar",  true,  "foo.-bar"  },
+        { __LINE__, "foo-.-bar", true,  "foo-.-bar" },
 
-    // Also accepted but technically illegal.
-    TEST("foo_.bar", true, "foo_.bar");
-    TEST("foo._bar", true, "foo._bar");
-    TEST("foo_._bar", true, "foo_._bar");
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_.bar",  true,  "foo_.bar"  },
+        { __LINE__, "foo._bar",  true,  "foo._bar"  },
+        { __LINE__, "foo_._bar", true,  "foo_._bar" },
 
-    TEST("foo..bar", false, "");
-    TEST("foo--bar", true, "foo--bar");
-    TEST("foo__bar", true, "foo__bar");
+        { __LINE__, "foo..bar",  false, ""          },
+        { __LINE__, "foo--bar",  true,  "foo--bar"  },
+        { __LINE__, "foo__bar",  true,  "foo__bar"  },
 
-    TEST("foo", true, "foo");
-    TEST("foO", true, "foo");
-    TEST("fOo", true, "foo");
-    TEST("Foo", true, "foo");
-    TEST("FOO", true, "foo");
+        { __LINE__, "foo",       true,  "foo"       },
+        { __LINE__, "foO",       true,  "foo"       },
+        { __LINE__, "fOo",       true,  "foo"       },
+        { __LINE__, "Foo",       true,  "foo"       },
+        { __LINE__, "FOO",       true,  "foo"       }
+    };
+    // clang-format on
 
-#undef TEST
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": text = '" << data.d_text << "'"
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::DomainName domainName;
+
+        valid = domainName.parse(data.d_text);
+        NTSCFG_TEST_EQ(valid, data.d_valid);
+
+        NTSCFG_TEST_EQ(domainName.text(), data.d_expectedText);
+    }
 }
 
 NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyParsingNameAndDomain)
 {
-#define TEST(name, domain, expectedValid, expectedText)                       \
-    do {                                                                      \
-        ntsa::DomainName domainName;                                          \
-                                                                              \
-        const bool valid = domainName.parse(name, domain);                    \
-        NTSCFG_TEST_EQ(valid, expectedValid);                                 \
-                                                                              \
-        if (valid) {                                                          \
-            NTSCFG_TEST_EQ(domainName.text(), expectedText);                  \
-                                                                              \
-            ntsa::DomainName reparsed;                                        \
-            NTSCFG_TEST_TRUE(reparsed.parse(domainName.text()));              \
-            NTSCFG_TEST_EQ(reparsed, domainName);                             \
-        }                                                                     \
-    } while (false)
+    struct Data {
+        int         d_line;
+        const char* d_name;
+        const char* d_domain;
+        bool        d_valid;
+        const char* d_expectedText;
+    };
 
-    TEST("", "", false, "");
-    TEST(".", "", false, "");
-    TEST("-", "", false, "");
-    TEST("_", "", false, "");
+    // clang-format off
+    const Data k_DATA[] = {
+        { __LINE__, "",          "",          false, ""              },
+        { __LINE__, ".",         "",          false, ""              },
+        { __LINE__, "-",         "",          false, ""              },
+        { __LINE__, "_",         "",          false, ""              },
 
-    TEST(".", ".", false, "");
-    TEST(".", "-", false, "");
-    TEST(".", "_", false, "");
+        { __LINE__, ".",         ".",         false, ""              },
+        { __LINE__, ".",         "-",         false, ""              },
+        { __LINE__, ".",         "_",         false, ""              },
 
-    TEST("-", ".", false, "");
-    TEST("-", "-", false, "");
-    TEST("-", "_", false, "");
+        { __LINE__, "-",         ".",         false, ""              },
+        { __LINE__, "-",         "-",         false, ""              },
+        { __LINE__, "-",         "_",         false, ""              },
 
-    TEST("_", ".", false, "");
-    TEST("_", "-", false, "");
-    TEST("_", "_", false, "");
+        { __LINE__, "_",         ".",         false, ""              },
+        { __LINE__, "_",         "-",         false, ""              },
+        { __LINE__, "_",         "_",         false, ""              },
 
-    TEST("", "bar", false, "");
-    TEST(".", "bar", false, "");
-    TEST("-", "bar", false, "");
-    TEST("_", "bar", false, "");
-    TEST("", "bar.baz", false, "");
+        { __LINE__, "",          "bar",       false, ""              },
+        { __LINE__, ".",         "bar",       false, ""              },
+        { __LINE__, "-",         "bar",       false, ""              },
+        { __LINE__, "_",         "bar",       false, ""              },
+        { __LINE__, "",          "bar.baz",   false, ""              },
 
-    TEST("foo", "", true, "foo.");
-    TEST("foo", ".", false, "");
-    TEST("foo", "-", false, "");
-    TEST("foo", "_", false, "");
+        { __LINE__, "foo",       "",          true,  "foo."          },
+        { __LINE__, "foo",       ".",         false, ""              },
+        { __LINE__, "foo",       "-",         false, ""              },
+        { __LINE__, "foo",       "_",         false, ""              },
 
-    TEST("foo", "bar", true, "foo.bar");
-    TEST("foO", "baR", true, "foo.bar");
-    TEST("fOO", "bAR", true, "foo.bar");
-    TEST("FOO", "BAR", true, "foo.bar");
+        { __LINE__, "foo",       "bar",       true,  "foo.bar"       },
+        { __LINE__, "foO",       "baR",       true,  "foo.bar"       },
+        { __LINE__, "fOO",       "bAR",       true,  "foo.bar"       },
+        { __LINE__, "FOO",       "BAR",       true,  "foo.bar"       },
 
-    TEST("foo.bar", "baz", true, "foo.bar.baz");
-    TEST("foo..bar", "baz", false, "");
-    TEST(".foo", "bar", false, "");
-    TEST("foo.", "bar", false, "");
+        { __LINE__, "foo.bar",   "baz",       true,  "foo.bar.baz"   },
+        { __LINE__, "foo..bar",  "baz",       false, ""              },
+        { __LINE__, ".foo",      "bar",       false, ""              },
+        { __LINE__, "foo.",      "bar",       false, ""              },
 
-    TEST("foo", "bar.baz", true, "foo.bar.baz");
-    TEST("foo", "bar..baz", false, "");
-    TEST("foo", ".bar", false, "");
-    TEST("foo", "bar.", true, "foo.bar.");
-    TEST("foo", "bar.baz.", true, "foo.bar.baz.");
+        { __LINE__, "foo",       "bar.baz",   true,  "foo.bar.baz"   },
+        { __LINE__, "foo",       "bar..baz",  false, ""              },
+        { __LINE__, "foo",       ".bar",      false, ""              },
+        { __LINE__, "foo",       "bar.",      true,  "foo.bar."      },
+        { __LINE__, "foo",       "bar.baz.",  true,  "foo.bar.baz."  },
 
-    // Accepted forms that are not technically legal according to RFC 1035.
-    TEST("foo-", "bar", true, "foo-.bar");
-    TEST("foo", "-bar", true, "foo.-bar");
-    TEST("foo-", "-bar", true, "foo-.-bar");
+        // Accepted forms that are not technically legal according to RFC 1035.
+        { __LINE__, "foo-",      "bar",       true,  "foo-.bar"      },
+        { __LINE__, "foo",       "-bar",      true,  "foo.-bar"      },
+        { __LINE__, "foo-",      "-bar",      true,  "foo-.-bar"     },
 
-    // Also accepted but technically illegal.
-    TEST("foo_", "bar", true, "foo_.bar");
-    TEST("foo", "_bar", true, "foo._bar");
-    TEST("foo_", "_bar", true, "foo_._bar");
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_",      "bar",       true,  "foo_.bar"      },
+        { __LINE__, "foo",       "_bar",      true,  "foo._bar"      },
+        { __LINE__, "foo_",      "_bar",      true,  "foo_._bar"     },
 
-    // Also accepted but technically illegal.
-    TEST("foo-.bar", "baz", true, "foo-.bar.baz");
-    TEST("foo.-bar", "baz", true, "foo.-bar.baz");
-    TEST("foo-.-bar", "baz", true, "foo-.-bar.baz");
+        // Also accepted but technically illegal.
+        { __LINE__, "foo-.bar",  "baz",       true,  "foo-.bar.baz"  },
+        { __LINE__, "foo.-bar",  "baz",       true,  "foo.-bar.baz"  },
+        { __LINE__, "foo-.-bar", "baz",       true,  "foo-.-bar.baz" },
 
-    // Also accepted but technically illegal.
-    TEST("foo_.bar", "baz", true, "foo_.bar.baz");
-    TEST("foo._bar", "baz", true, "foo._bar.baz");
-    TEST("foo_._bar", "baz", true, "foo_._bar.baz");
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_.bar",  "baz",       true,  "foo_.bar.baz"  },
+        { __LINE__, "foo._bar",  "baz",       true,  "foo._bar.baz"  },
+        { __LINE__, "foo_._bar", "baz",       true,  "foo_._bar.baz" },
 
-    // Also accepted but technically illegal.
-    TEST("foo", "bar-.baz", true, "foo.bar-.baz");
-    TEST("foo", "bar.-baz", true, "foo.bar.-baz");
-    TEST("foo", "bar-.-baz", true, "foo.bar-.-baz");
+        // Also accepted but technically illegal.
+        { __LINE__, "foo",       "bar-.baz",  true,  "foo.bar-.baz"  },
+        { __LINE__, "foo",       "bar.-baz",  true,  "foo.bar.-baz"  },
+        { __LINE__, "foo",       "bar-.-baz", true,  "foo.bar-.-baz" },
 
-    // Also accepted but technically illegal.
-    TEST("foo", "bar_.baz", true, "foo.bar_.baz");
-    TEST("foo", "bar._baz", true, "foo.bar._baz");
-    TEST("foo", "bar_._baz", true, "foo.bar_._baz");
-#undef TEST
+        // Also accepted but technically illegal.
+        { __LINE__, "foo",       "bar_.baz",  true,  "foo.bar_.baz"  },
+        { __LINE__, "foo",       "bar._baz",  true,  "foo.bar._baz"  },
+        { __LINE__, "foo",       "bar_._baz", true,  "foo.bar_._baz" }
+    };
+    // clang-format on
+
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": name = '" << data.d_name << "'"
+                              << " domain = '" << data.d_domain << "'"
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::DomainName domainName;
+
+        const bool valid = domainName.parse(data.d_name, data.d_domain);
+        NTSCFG_TEST_EQ(valid, data.d_valid);
+
+        if (valid) {
+            NTSCFG_TEST_EQ(domainName.text(), data.d_expectedText);
+
+            ntsa::DomainName reparsed;
+            NTSCFG_TEST_TRUE(reparsed.parse(domainName.text()));
+            NTSCFG_TEST_EQ(reparsed, domainName);
+        }
+    }
 }
 
 NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyHashing)
