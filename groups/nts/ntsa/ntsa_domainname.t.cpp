@@ -29,14 +29,18 @@ namespace ntsa {
 class DomainNameTest
 {
   public:
-    // TODO
-    static void verifyCase1();
+    // Test parsing, including invalid and empty input, equality, and
+    // comparison.
+    static void verifyParsing();
 
-    // TODO
-    static void verifyCase2();
+    // Test parsing: name and domain parts, including empty parts.
+    static void verifyParsingNameAndDomain();
+
+    // Test hashing.
+    static void verifyHashing();
 };
 
-NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyCase1)
+NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyParsing)
 {
     bool valid;
     bool equals;
@@ -210,9 +214,224 @@ NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyCase1)
         valid = domainName.parse("ab", ".cd");
         NTSCFG_TEST_FALSE(valid);
     }
+
+    struct Data {
+        int         d_line;
+        const char* d_text;
+        bool        d_valid;
+        const char* d_expectedText;
+    };
+
+    // clang-format off
+    const Data k_DATA[] = {
+        { __LINE__, "",          false, ""          },
+        { __LINE__, ".",         false, ""          },
+        { __LINE__, "-",         false, ""          },
+        { __LINE__, "_",         false, ""          },
+
+        { __LINE__, "..",        false, ""          },
+        { __LINE__, ".-",        false, ""          },
+        { __LINE__, "._",        false, ""          },
+
+        { __LINE__, "-.",        false, ""          },
+        { __LINE__, "--",        false, ""          },
+        { __LINE__, "-_",        false, ""          },
+
+        { __LINE__, "_.",        false, ""          },
+        { __LINE__, "_-",        false, ""          },
+        { __LINE__, "__",        false, ""          },
+
+        { __LINE__, "foo.",      true,  "foo."      },
+        { __LINE__, "FOO.",      true,  "foo."      },
+        { __LINE__, ".foo",      false, ""          },
+        { __LINE__, ".foo.",     false, ""          },
+
+        { __LINE__, "foo-",      false, ""          },
+        { __LINE__, "-foo",      false, ""          },
+        { __LINE__, "-foo-",     false, ""          },
+
+        { __LINE__, "foo_",      false, ""          },
+        { __LINE__, "_foo",      false, ""          },
+        { __LINE__, "_foo_",     false, ""          },
+
+        { __LINE__, "foo.bar",   true,  "foo.bar"   },
+        { __LINE__, "foo.BAR",   true,  "foo.bar"   },
+        { __LINE__, "FOO.bar",   true,  "foo.bar"   },
+        { __LINE__, "FOO.BAR",   true,  "foo.bar"   },
+        { __LINE__, "foo.bar.",  true,  "foo.bar."  },
+        { __LINE__, ".foo.bar",  false, ""          },
+        { __LINE__, ".foo.bar.", false, ""          },
+
+        { __LINE__, "foo-bar",   true,  "foo-bar"   },
+        { __LINE__, "foo-BAR",   true,  "foo-bar"   },
+        { __LINE__, "FOO-bar",   true,  "foo-bar"   },
+        { __LINE__, "FOO-BAR",   true,  "foo-bar"   },
+        { __LINE__, "foo-bar-",  false, ""          },
+        { __LINE__, "-foo-bar",  false, ""          },
+        { __LINE__, "-foo-bar-", false, ""          },
+
+        { __LINE__, "foo_bar",   true,  "foo_bar"   },
+        { __LINE__, "foo_BAR",   true,  "foo_bar"   },
+        { __LINE__, "FOO_bar",   true,  "foo_bar"   },
+        { __LINE__, "FOO_BAR",   true,  "foo_bar"   },
+        { __LINE__, "foo_bar_",  false, ""          },
+        { __LINE__, "_foo_bar",  false, ""          },
+        { __LINE__, "_foo_bar_", false, ""          },
+
+        // Accepted forms that are not technically legal according to RFC 1035.
+        { __LINE__, "foo-.bar",  true,  "foo-.bar"  },
+        { __LINE__, "foo.-bar",  true,  "foo.-bar"  },
+        { __LINE__, "foo-.-bar", true,  "foo-.-bar" },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_.bar",  true,  "foo_.bar"  },
+        { __LINE__, "foo._bar",  true,  "foo._bar"  },
+        { __LINE__, "foo_._bar", true,  "foo_._bar" },
+
+        { __LINE__, "foo..bar",  false, ""          },
+        { __LINE__, "foo--bar",  true,  "foo--bar"  },
+        { __LINE__, "foo__bar",  true,  "foo__bar"  },
+
+        { __LINE__, "foo",       true,  "foo"       },
+        { __LINE__, "foO",       true,  "foo"       },
+        { __LINE__, "fOo",       true,  "foo"       },
+        { __LINE__, "Foo",       true,  "foo"       },
+        { __LINE__, "FOO",       true,  "foo"       }
+    };
+    // clang-format on
+
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": text = '" << data.d_text << "'"
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::DomainName domainName;
+
+        valid = domainName.parse(data.d_text);
+        NTSCFG_TEST_EQ(valid, data.d_valid);
+
+        NTSCFG_TEST_EQ(domainName.text(), data.d_expectedText);
+    }
 }
 
-NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyCase2)
+NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyParsingNameAndDomain)
+{
+    struct Data {
+        int         d_line;
+        const char* d_name;
+        const char* d_domain;
+        bool        d_valid;
+        const char* d_expectedText;
+    };
+
+    // clang-format off
+    const Data k_DATA[] = {
+        { __LINE__, "",          "",          false, ""              },
+        { __LINE__, ".",         "",          false, ""              },
+        { __LINE__, "-",         "",          false, ""              },
+        { __LINE__, "_",         "",          false, ""              },
+
+        { __LINE__, ".",         ".",         false, ""              },
+        { __LINE__, ".",         "-",         false, ""              },
+        { __LINE__, ".",         "_",         false, ""              },
+
+        { __LINE__, "-",         ".",         false, ""              },
+        { __LINE__, "-",         "-",         false, ""              },
+        { __LINE__, "-",         "_",         false, ""              },
+
+        { __LINE__, "_",         ".",         false, ""              },
+        { __LINE__, "_",         "-",         false, ""              },
+        { __LINE__, "_",         "_",         false, ""              },
+
+        { __LINE__, "",          "bar",       false, ""              },
+        { __LINE__, ".",         "bar",       false, ""              },
+        { __LINE__, "-",         "bar",       false, ""              },
+        { __LINE__, "_",         "bar",       false, ""              },
+        { __LINE__, "",          "bar.baz",   false, ""              },
+
+        { __LINE__, "foo",       "",          true,  "foo."          },
+        { __LINE__, "foo",       ".",         false, ""              },
+        { __LINE__, "foo",       "-",         false, ""              },
+        { __LINE__, "foo",       "_",         false, ""              },
+
+        { __LINE__, "foo",       "bar",       true,  "foo.bar"       },
+        { __LINE__, "foO",       "baR",       true,  "foo.bar"       },
+        { __LINE__, "fOO",       "bAR",       true,  "foo.bar"       },
+        { __LINE__, "FOO",       "BAR",       true,  "foo.bar"       },
+
+        { __LINE__, "foo.bar",   "baz",       true,  "foo.bar.baz"   },
+        { __LINE__, "foo..bar",  "baz",       false, ""              },
+        { __LINE__, ".foo",      "bar",       false, ""              },
+        { __LINE__, "foo.",      "bar",       false, ""              },
+
+        { __LINE__, "foo",       "bar.baz",   true,  "foo.bar.baz"   },
+        { __LINE__, "foo",       "bar..baz",  false, ""              },
+        { __LINE__, "foo",       ".bar",      false, ""              },
+        { __LINE__, "foo",       "bar.",      true,  "foo.bar."      },
+        { __LINE__, "foo",       "bar.baz.",  true,  "foo.bar.baz."  },
+
+        // Accepted forms that are not technically legal according to RFC 1035.
+        { __LINE__, "foo-",      "bar",       true,  "foo-.bar"      },
+        { __LINE__, "foo",       "-bar",      true,  "foo.-bar"      },
+        { __LINE__, "foo-",      "-bar",      true,  "foo-.-bar"     },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_",      "bar",       true,  "foo_.bar"      },
+        { __LINE__, "foo",       "_bar",      true,  "foo._bar"      },
+        { __LINE__, "foo_",      "_bar",      true,  "foo_._bar"     },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo-.bar",  "baz",       true,  "foo-.bar.baz"  },
+        { __LINE__, "foo.-bar",  "baz",       true,  "foo.-bar.baz"  },
+        { __LINE__, "foo-.-bar", "baz",       true,  "foo-.-bar.baz" },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo_.bar",  "baz",       true,  "foo_.bar.baz"  },
+        { __LINE__, "foo._bar",  "baz",       true,  "foo._bar.baz"  },
+        { __LINE__, "foo_._bar", "baz",       true,  "foo_._bar.baz" },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo",       "bar-.baz",  true,  "foo.bar-.baz"  },
+        { __LINE__, "foo",       "bar.-baz",  true,  "foo.bar.-baz"  },
+        { __LINE__, "foo",       "bar-.-baz", true,  "foo.bar-.-baz" },
+
+        // Also accepted but technically illegal.
+        { __LINE__, "foo",       "bar_.baz",  true,  "foo.bar_.baz"  },
+        { __LINE__, "foo",       "bar._baz",  true,  "foo.bar._baz"  },
+        { __LINE__, "foo",       "bar_._baz", true,  "foo.bar_._baz" }
+    };
+    // clang-format on
+
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": name = '" << data.d_name << "'"
+                              << " domain = '" << data.d_domain << "'"
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::DomainName domainName;
+
+        const bool valid = domainName.parse(data.d_name, data.d_domain);
+        NTSCFG_TEST_EQ(valid, data.d_valid);
+
+        if (valid) {
+            NTSCFG_TEST_EQ(domainName.text(), data.d_expectedText);
+
+            ntsa::DomainName reparsed;
+            NTSCFG_TEST_TRUE(reparsed.parse(domainName.text()));
+            NTSCFG_TEST_EQ(reparsed, domainName);
+        }
+    }
+}
+
+NTSCFG_TEST_FUNCTION(ntsa::DomainNameTest::verifyHashing)
 {
     ntsa::DomainName domainName1("one", "example.com");
     ntsa::DomainName domainName2("two", "example.com");
