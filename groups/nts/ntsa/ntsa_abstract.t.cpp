@@ -770,6 +770,44 @@ void AbstractTest::verifyEncoderUtilityInteger()
 
 void AbstractTest::verifyEncoderUtilityDatetime()
 {
+    // DER requires GeneralizedTime to always include the seconds and to end
+    // with "Z": YYYYMMDDHHMMSSZ.
+    // See ITU-T X.690, section 11.7: https://www.itu.int/rec/T-REC-X.690
+
+    struct Data {
+        int              hour;
+        int              minute;
+        int              second;
+        bsl::string_view expected;
+    };
+
+    const Data k_DATA[] = {
+        {21, 25, 42, "20261207212542Z"},
+        {21, 25,  0, "20261207212500Z"},
+        {21,  0,  0, "20261207210000Z"},
+        { 0,  0,  0, "20261207000000Z"}
+    };
+
+    for (bsl::size_t i = 0; i < sizeof k_DATA / sizeof k_DATA[0]; ++i) {
+        const Data& data = k_DATA[i];
+
+        const bdlt::DatetimeTz value(
+            bdlt::Datetime(2026, 12, 7, data.hour, data.minute, data.second),
+            0);
+
+        bdlsb::MemOutStreamBuf osb(NTSCFG_TEST_ALLOCATOR);
+
+        ntsa::Error error = ntsa::AbstractSyntaxEncoderUtil::encodeDatetimeTz(
+            &osb,
+            ntsa::AbstractSyntaxTagClass::e_UNIVERSAL,
+            ntsa::AbstractSyntaxTagType::e_PRIMITIVE,
+            ntsa::AbstractSyntaxTagNumber::e_GENERALIZED_TIME,
+            value);
+        NTSCFG_TEST_OK(error);
+
+        const bsl::string_view encoded(osb.data(), osb.length());
+        NTSCFG_TEST_EQ(encoded, data.expected);
+    }
 }
 
 NTSCFG_TEST_FUNCTION(ntsa::AbstractTest::verifyPrerequisites)
