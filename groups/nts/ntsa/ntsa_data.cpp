@@ -1349,13 +1349,17 @@ Data::~Data()
 
 Data& Data::operator=(const Data& other)
 {
+    if (this == &other) {
+        return *this;
+    }
+
     Data::Impl::s_destruct[d_type](&d_value,
                                    0,
                                    d_blobBufferFactory_p,
                                    d_allocator_p);
     d_type = other.d_type;
     Data::Impl::s_copyConstruct[d_type](&d_value,
-                                        &other,
+                                        &other.d_value,
                                         d_blobBufferFactory_p,
                                         d_allocator_p);
     return *this;
