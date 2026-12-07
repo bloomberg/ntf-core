@@ -1631,14 +1631,11 @@ ntsa::Error AbstractSyntaxEncoderUtil::encodeDatetimeTz(
     os << bsl::setw(2) << bsl::setfill('0') << day;
     os << bsl::setw(2) << bsl::setfill('0') << hour;
 
-    if (format == e_UTC || minute > 0 || second > 0 || millisecond > 0) {
-        os << bsl::setw(2) << bsl::setfill('0') << minute;
-        if (format == e_UTC || second > 0 || millisecond > 0) {
-            os << bsl::setw(2) << bsl::setfill('0') << second;
-            if (format == e_GENERALIZED && millisecond > 0) {
-                os << millisecond;
-            }
-        }
+    os << bsl::setw(2) << bsl::setfill('0') << minute;
+    os << bsl::setw(2) << bsl::setfill('0') << second;
+
+    if (format == e_GENERALIZED && millisecond > 0) {
+        os << millisecond;
     }
 
     if (offset == 0) {
