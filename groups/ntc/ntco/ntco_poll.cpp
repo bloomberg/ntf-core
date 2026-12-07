@@ -2231,7 +2231,7 @@ void Poll::run(ntci::Waiter waiter)
                 bool fatalSocketError = false;
 
                 if (NTCCFG_UNLIKELY((e.revents & POLLNVAL) != 0)) {
-                    continue;
+                    fatalSocketError = true;
                 }
                 else if (NTCCFG_UNLIKELY((e.revents & POLLERR) != 0)) {
                     ntsa::Error lastError;
@@ -2622,7 +2622,7 @@ void Poll::poll(ntci::Waiter waiter)
             bool fatalSocketError = false;
 
             if (NTCCFG_UNLIKELY((e.revents & POLLNVAL) != 0)) {
-                continue;
+                fatalSocketError = true;
             }
             else if (NTCCFG_UNLIKELY((e.revents & POLLERR) != 0)) {
                 ntsa::Error lastError;
