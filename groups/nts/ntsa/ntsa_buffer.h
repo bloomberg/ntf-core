@@ -1814,6 +1814,7 @@ void ConstBufferArray::pop(bsl::size_t numBytes)
             d_bufferArray.erase(d_bufferArray.begin());
             BSLS_ASSERT(d_numBytes >= numBytesToPop);
             d_numBytes -= numBytesToPop;
+            numBytesRemaining -= numBytesToPop;
         }
         else {
             d_bufferArray.front().advance(numBytesToPop);
@@ -1945,8 +1946,10 @@ void ConstBufferPtrArray::pop(bsl::size_t numBytes)
         if (numBytesToPop > d_bufferArray[0].size()) {
             numBytesToPop = d_bufferArray[0].size();
             d_bufferArray = d_bufferArray + 1;
+            --d_numBuffers;
             BSLS_ASSERT(d_numBytes >= numBytesToPop);
             d_numBytes -= numBytesToPop;
+            numBytesRemaining -= numBytesToPop;
         }
         else {
             d_bufferArray[0].advance(numBytesToPop);
@@ -2086,6 +2089,7 @@ void MutableBufferArray::pop(bsl::size_t numBytes)
             d_bufferArray.erase(d_bufferArray.begin());
             BSLS_ASSERT(d_numBytes >= numBytesToPop);
             d_numBytes -= numBytesToPop;
+            numBytesRemaining -= numBytesToPop;
         }
         else {
             d_bufferArray.front().advance(numBytesToPop);
@@ -2218,8 +2222,10 @@ void MutableBufferPtrArray::pop(bsl::size_t numBytes)
         if (numBytesToPop > d_bufferArray[0].size()) {
             numBytesToPop = d_bufferArray[0].size();
             d_bufferArray = d_bufferArray + 1;
+            --d_numBuffers;
             BSLS_ASSERT(d_numBytes >= numBytesToPop);
             d_numBytes -= numBytesToPop;
+            numBytesRemaining -= numBytesToPop;
         }
         else {
             d_bufferArray[0].advance(numBytesToPop);
