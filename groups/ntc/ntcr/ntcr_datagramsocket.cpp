@@ -4024,8 +4024,19 @@ ntsa::Error DatagramSocket::receive(const ntca::ReceiveOptions&  options,
 
         ntcq::ReceiveQueueEntry& entry = d_receiveQueue.frontEntry();
 
-        bdlb::NullableValue<ntsa::Endpoint> endpoint = entry.endpoint();
-        bsl::shared_ptr<bdlbb::Blob>        data     = entry.data();
+        ntca::ReceiveContext receiveContext;
+        receiveContext.setTransport(d_transport);
+        if (!entry.endpoint().isNull()) {
+            receiveContext.setEndpoint(entry.endpoint().value());
+        }
+        else {
+            receiveContext.setEndpoint(d_systemRemoteEndpoint);
+        }
+        if (entry.foreignHandle().has_value()) {
+            receiveContext.setForeignHandle(entry.foreignHandle().value());
+        }
+
+        bsl::shared_ptr<bdlbb::Blob> data = entry.data();
 
         NTCS_METRICS_UPDATE_READ_QUEUE_DELAY(entry.delay());
 
@@ -4034,18 +4045,6 @@ ntsa::Error DatagramSocket::receive(const ntca::ReceiveOptions&  options,
         NTCR_DATAGRAMSOCKET_LOG_READ_QUEUE_DRAINED(d_receiveQueue.size());
 
         NTCS_METRICS_UPDATE_READ_QUEUE_SIZE(d_receiveQueue.size());
-
-        ntca::ReceiveContext receiveContext;
-        receiveContext.setTransport(d_transport);
-        if (!endpoint.isNull()) {
-            receiveContext.setEndpoint(endpoint.value());
-        }
-        else {
-            receiveContext.setEndpoint(d_systemRemoteEndpoint);
-        }
-        if (entry.foreignHandle().has_value()) {
-            receiveContext.setForeignHandle(entry.foreignHandle().value());
-        }
 
         ntca::ReceiveEvent receiveEvent;
         receiveEvent.setType(ntca::ReceiveEventType::e_COMPLETE);
