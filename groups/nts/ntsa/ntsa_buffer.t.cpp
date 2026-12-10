@@ -108,6 +108,9 @@ class BufferTest
 
     // Usage example 2
     static void verifyCase21();
+
+    // Popping bytes across buffer boundaries
+    static void verifyCase22();
 };
 
 NTSCFG_TEST_FUNCTION(ntsa::BufferTest::verifyCase1)
@@ -1163,6 +1166,121 @@ NTSCFG_TEST_FUNCTION(ntsa::BufferTest::verifyCase21)
 
     ++it;
     BSLS_ASSERT(it == mutableBufferSequence.end());
+}
+
+NTSCFG_TEST_FUNCTION(ntsa::BufferTest::verifyCase22)
+{
+    // Each array type below references three 10-byte buffers over `data`:
+    // [0, 10), [10, 20) and [20, 30).  Popping 15 bytes must drop the first
+    // buffer entirely, advance the second buffer by 5 bytes and leave the
+    // third buffer untouched: 15 bytes in 2 buffers remain.
+
+    char data[40] = {};
+
+    // Pop from a `ConstBufferArray`, that owns a copy of its buffers.
+
+    {
+        ntsa::ConstBufferArray array(NTSCFG_TEST_ALLOCATOR);
+        array.append(data, 10);
+        array.append(data + 10, 10);
+        array.append(data + 20, 10);
+
+        array.pop(15);
+
+        NTSCFG_TEST_EQ(array.numBytes(), 15);
+        NTSCFG_TEST_EQ(array.numBuffers(), 2);
+
+        // The second buffer is now the first one, advanced by 5 bytes.
+
+        NTSCFG_TEST_TRUE(array.buffer(0).data() == data + 15);
+        NTSCFG_TEST_EQ(array.buffer(0).size(), 5);
+
+        // The third buffer is unchanged.
+
+        NTSCFG_TEST_TRUE(array.buffer(1).data() == data + 20);
+        NTSCFG_TEST_EQ(array.buffer(1).size(), 10);
+    }
+
+    // Pop from a `MutableBufferArray`, that owns a copy of its buffers.
+
+    {
+        ntsa::MutableBufferArray array(NTSCFG_TEST_ALLOCATOR);
+        array.append(data, 10);
+        array.append(data + 10, 10);
+        array.append(data + 20, 10);
+
+        array.pop(15);
+
+        NTSCFG_TEST_EQ(array.numBytes(), 15);
+        NTSCFG_TEST_EQ(array.numBuffers(), 2);
+
+        // The second buffer is now the first one, advanced by 5 bytes.
+
+        NTSCFG_TEST_TRUE(array.buffer(0).data() == data + 15);
+        NTSCFG_TEST_EQ(array.buffer(0).size(), 5);
+
+        // The third buffer is unchanged.
+
+        NTSCFG_TEST_TRUE(array.buffer(1).data() == data + 20);
+        NTSCFG_TEST_EQ(array.buffer(1).size(), 10);
+    }
+
+    // Pop from a `ConstBufferPtrArray`, that refers to a caller's array.
+    // The array is created with 3 buffers, the fourth buffer only keeps any
+    // access past the third buffer in bounds.
+
+    {
+        ntsa::ConstBuffer bufferList[4] = {ntsa::ConstBuffer(data, 10),
+                                           ntsa::ConstBuffer(data + 10, 10),
+                                           ntsa::ConstBuffer(data + 20, 10),
+                                           ntsa::ConstBuffer(data + 30, 10)};
+
+        ntsa::ConstBufferPtrArray array(bufferList, 3);
+
+        array.pop(15);
+
+        NTSCFG_TEST_EQ(array.numBytes(), 15);
+        NTSCFG_TEST_EQ(array.numBuffers(), 2);
+
+        // The second buffer is now the first one, advanced by 5 bytes.
+
+        NTSCFG_TEST_TRUE(array.buffer(0).data() == data + 15);
+        NTSCFG_TEST_EQ(array.buffer(0).size(), 5);
+
+        // The third buffer is unchanged.
+
+        NTSCFG_TEST_TRUE(array.buffer(1).data() == data + 20);
+        NTSCFG_TEST_EQ(array.buffer(1).size(), 10);
+    }
+
+    // Pop from a `MutableBufferPtrArray`, that refers to a caller's array.
+    // As above, the fourth buffer only keeps any access past the third buffer
+    // in bounds.
+
+    {
+        ntsa::MutableBuffer bufferList[4] = {
+            ntsa::MutableBuffer(data, 10),
+            ntsa::MutableBuffer(data + 10, 10),
+            ntsa::MutableBuffer(data + 20, 10),
+            ntsa::MutableBuffer(data + 30, 10)};
+
+        ntsa::MutableBufferPtrArray array(bufferList, 3);
+
+        array.pop(15);
+
+        NTSCFG_TEST_EQ(array.numBytes(), 15);
+        NTSCFG_TEST_EQ(array.numBuffers(), 2);
+
+        // The second buffer is now the first one, advanced by 5 bytes.
+
+        NTSCFG_TEST_TRUE(array.buffer(0).data() == data + 15);
+        NTSCFG_TEST_EQ(array.buffer(0).size(), 5);
+
+        // The third buffer is unchanged.
+
+        NTSCFG_TEST_TRUE(array.buffer(1).data() == data + 20);
+        NTSCFG_TEST_EQ(array.buffer(1).size(), 10);
+    }
 }
 
 }  // close namespace ntsa
