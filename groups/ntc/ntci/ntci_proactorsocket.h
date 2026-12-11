@@ -28,6 +28,8 @@ BSLS_IDENT("$Id: $")
 #include <ntsa_socketinfo.h>
 #include <ntsi_descriptor.h>
 #include <ntsi_streamsocket.h>
+#include <bsls_spinlock.h>
+#include <bsl_memory.h>
 
 namespace BloombergLP {
 namespace ntci {
@@ -37,12 +39,13 @@ namespace ntci {
 /// proactor.
 ///
 /// @par Thread Safety
-/// This class is not thread safe.
+/// This class is thread safe.
 ///
 /// @ingroup module_ntci_proactor
 class ProactorSocketBase
 {
-    bsl::shared_ptr<void> d_proactorContext;
+    mutable bsls::SpinLock d_proactorContextLock;
+    bsl::shared_ptr<void>  d_proactorContext;
 
   private:
     ProactorSocketBase(const ProactorSocketBase&) BSLS_KEYWORD_DELETED;
@@ -60,7 +63,7 @@ class ProactorSocketBase
     void setProactorContext(const bsl::shared_ptr<void>& context);
 
     /// Return the context of the proactor socket within its proactor.
-    const bsl::shared_ptr<void>& getProactorContext() const;
+    bsl::shared_ptr<void> getProactorContext() const;
 };
 
 /// Provide an interface to handle the completion of operations initiated
@@ -131,7 +134,8 @@ class ProactorSocket : public ntci::ProactorSocketBase, public ntsi::Descriptor
 
 NTCCFG_INLINE
 ProactorSocketBase::ProactorSocketBase()
-: d_proactorContext()
+: d_proactorContextLock(bsls::SpinLock::s_unlocked)
+, d_proactorContext()
 {
 }
 
@@ -144,12 +148,18 @@ NTCCFG_INLINE
 void ProactorSocketBase::setProactorContext(
     const bsl::shared_ptr<void>& context)
 {
-    d_proactorContext = context;
+    bsl::shared_ptr<void> previous = context;
+    {
+        bsls::SpinLockGuard guard(&d_proactorContextLock);
+        d_proactorContext.swap(previous);
+    }
+    previous.reset();
 }
 
 NTCCFG_INLINE
-const bsl::shared_ptr<void>& ProactorSocketBase::getProactorContext() const
+bsl::shared_ptr<void> ProactorSocketBase::getProactorContext() const
 {
+    bsls::SpinLockGuard guard(&d_proactorContextLock);
     return d_proactorContext;
 }
 
