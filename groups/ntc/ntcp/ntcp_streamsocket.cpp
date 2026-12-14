@@ -3815,11 +3815,16 @@ void StreamSocket::privateRetryConnect(
             ntca::ConnectStrategy::e_RESOLVE_INTO_SINGLE);
 
     if (connectStrategy == ntca::ConnectStrategy::e_RESOLVE_INTO_SINGLE) {
-        if (d_connectEndpointVector.empty()) {
-            BSLS_ASSERT(!d_connectName.empty());
+        // When connecting to a name, re-resolve the name before each
+        // connection attempt and connect to the first endpoint returned by
+        // the resolver. Otherwise, connect to the explicit endpoint.
+
+        if (!d_connectName.empty()) {
+            d_connectEndpointVector.clear();
             error = this->privateRetryConnectToName();
         }
         else {
+            BSLS_ASSERT(!d_connectEndpointVector.empty());
             error = this->privateRetryConnectToEndpoint(self);
         }
     }

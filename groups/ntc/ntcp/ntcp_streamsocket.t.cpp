@@ -72,6 +72,14 @@ class StreamSocketTest
         const bsl::shared_ptr<ntci::Proactor>& proactor,
         bslma::Allocator*                      allocator);
 
+    // Execute the concern to test that the "single"-based connection
+    // strategy re-resolves the name before each connection attempt for the
+    // specified 'transport' using the specified 'proactor'.
+    static void verifyConnectStrategyResolveIntoSingleVariation(
+        ntsa::Transport::Value                 transport,
+        const bsl::shared_ptr<ntci::Proactor>& proactor,
+        bslma::Allocator*                      allocator);
+
     // Execute the concern to test that connect callbacks for a socket for
     // for the specified 'transport' using the specified 'proactor' are always
     // invoked on one of the threads assigned to the socket.
@@ -214,6 +222,20 @@ class StreamSocketTest
         const ntca::ConnectEvent&                  event,
         bslmt::Latch*                              latch);
 
+    /// Append the endpoint of the connection attempt described by the
+    /// specified 'event' to the specified 'endpointVector', then redefine
+    /// the specified 'domainName' in the specified 'resolver' to resolve to
+    /// the next IP address after the specified 'ipAddressBase', so that a
+    /// subsequent connection attempt observes a different resolution. Post
+    /// to the specified 'semaphore' once no attempts remain.
+    static void processConnectStrategyResolveIntoSingle(
+        const bsl::shared_ptr<ntcdns::Resolver>& resolver,
+        const bsl::string&                       domainName,
+        const bsl::string&                       ipAddressBase,
+        bsl::vector<ntsa::Endpoint>*             endpointVector,
+        bslmt::Semaphore*                        semaphore,
+        const ntca::ConnectEvent&                event);
+
   public:
     // Concern: Breathing test.
     static void verifyBreathing();
@@ -279,6 +301,11 @@ class StreamSocketTest
     // Concern: The "list"-based connect strategy tries each result of
     // name resolution in order before re-resolving.
     static void verifyConnectStrategy();
+
+    // Concern: The "single"-based connect strategy re-resolves the name
+    // before each connection attempt and connects to the first IP address
+    // returned by the resolver.
+    static void verifyConnectStrategyResolveIntoSingle();
 
     // Concern: The connect callback is invoked on one of the I/O threads
     // assigned to process the socket, and not one of the I/O threads used to
@@ -1598,6 +1625,119 @@ void StreamSocketTest::verifyConnectStrategyVariation(
     proactor->stop();
 }
 
+void StreamSocketTest::verifyConnectStrategyResolveIntoSingleVariation(
+    ntsa::Transport::Value                 transport,
+    const bsl::shared_ptr<ntci::Proactor>& proactor,
+    bslma::Allocator*                      allocator)
+{
+    // Concern: The "single"-based connect strategy re-resolves the name
+    // before each connection attempt and connects to the first IP address
+    // returned by the resolver.
+
+    NTCI_LOG_CONTEXT();
+
+    NTCI_LOG_DEBUG("Stream socket connect strategy single test starting");
+
+    const bsl::size_t k_RETRY_COUNT = 3;
+
+    ntsa::Error error;
+
+    bsl::shared_ptr<ntcs::Metrics> metrics;
+
+    ntca::ResolverConfig resolverConfig;
+    resolverConfig.setClientEnabled(false);
+    resolverConfig.setSystemEnabled(false);
+
+    bsl::shared_ptr<ntcdns::Resolver> resolver;
+    resolver.createInplace(allocator, resolverConfig, allocator);
+
+    const bsl::string domainName("my.test.domain", allocator);
+    const bsl::string ipAddressBase("10.0.1.", allocator);
+
+    // Each resolution returns multiple IP addresses: the strategy must
+    // connect to the first.
+
+    {
+        bsl::vector<ntsa::IpAddress> ipAddressList(allocator);
+        ipAddressList.push_back(ntsa::IpAddress("10.0.1.100"));
+        ipAddressList.push_back(ntsa::IpAddress("10.0.2.100"));
+
+        error = resolver->setIpAddress(domainName, ipAddressList);
+        NTSCFG_TEST_OK(error);
+    }
+
+    bsl::shared_ptr<ntcd::StreamSocket> basicStreamSocket;
+    basicStreamSocket.createInplace(allocator, allocator);
+
+    error = basicStreamSocket->open(transport);
+    NTSCFG_TEST_OK(error);
+
+    ntca::StreamSocketOptions streamSocketOptions;
+    streamSocketOptions.setTransport(transport);
+
+    bsl::shared_ptr<ntcp::StreamSocket> streamSocket;
+    streamSocket.createInplace(allocator,
+                               streamSocketOptions,
+                               resolver,
+                               proactor,
+                               proactor,
+                               metrics,
+                               allocator);
+
+    error = streamSocket->open(transport, basicStreamSocket);
+    NTSCFG_TEST_OK(error);
+
+    bsls::TimeInterval retryInterval;
+    retryInterval.addMilliseconds(100);
+
+    ntca::ConnectOptions connectOptions;
+    connectOptions.setStrategy(ntca::ConnectStrategy::e_RESOLVE_INTO_SINGLE);
+    connectOptions.setRetryCount(k_RETRY_COUNT);
+    connectOptions.setRetryInterval(retryInterval);
+
+    bsl::vector<ntsa::Endpoint> endpointVector(allocator);
+    bslmt::Semaphore            semaphore;
+
+    ntci::ConnectCallback connectCallback =
+        streamSocket->createConnectCallback(
+            NTCCFG_BIND(
+                &StreamSocketTest::processConnectStrategyResolveIntoSingle,
+                resolver,
+                domainName,
+                ipAddressBase,
+                &endpointVector,
+                &semaphore,
+                NTCCFG_BIND_PLACEHOLDER_2),
+            allocator);
+
+    error = streamSocket->connect(domainName + ":12345",
+                                  connectOptions,
+                                  connectCallback);
+    NTSCFG_TEST_OK(error);
+
+    semaphore.wait();
+
+    // Each connection attempt must connect to the first IP address returned
+    // by a fresh resolution of the name.
+
+    NTSCFG_TEST_EQ(endpointVector.size(), k_RETRY_COUNT + 1);
+
+    for (bsl::size_t i = 0; i < endpointVector.size(); ++i) {
+        bsl::stringstream ss;
+        ss << ipAddressBase << (100 + i) << ":12345";
+
+        NTCI_LOG_STREAM_DEBUG << "Connection attempt " << i
+                              << " endpoint = " << endpointVector[i]
+                              << NTCI_LOG_STREAM_END;
+
+        NTSCFG_TEST_EQ(endpointVector[i], ntsa::Endpoint(ss.str()));
+    }
+
+    NTCI_LOG_DEBUG("Stream socket connect strategy single test complete");
+
+    proactor->stop();
+}
+
 void StreamSocketTest::verifyConnectCallbackThreadVariation(
     ntsa::Transport::Value                 transport,
     const bsl::shared_ptr<ntci::Proactor>& proactor,
@@ -2629,6 +2769,41 @@ ntsa::Endpoint StreamSocketTest::any(ntsa::Transport::Value transport)
     return endpoint;
 }
 
+void StreamSocketTest::processConnectStrategyResolveIntoSingle(
+    const bsl::shared_ptr<ntcdns::Resolver>& resolver,
+    const bsl::string&                       domainName,
+    const bsl::string&                       ipAddressBase,
+    bsl::vector<ntsa::Endpoint>*             endpointVector,
+    bslmt::Semaphore*                        semaphore,
+    const ntca::ConnectEvent&                event)
+{
+    NTCI_LOG_CONTEXT();
+
+    NTCI_LOG_STREAM_DEBUG << "Connect event = " << event
+                          << NTCI_LOG_STREAM_END;
+
+    NTSCFG_TEST_EQ(event.type(), ntca::ConnectEventType::e_ERROR);
+
+    endpointVector->push_back(event.context().endpoint());
+
+    // Change the resolution of the name, before the next connection attempt
+    // is made, which is driven by a timer on this same proactor thread.
+
+    bsl::stringstream primary;
+    primary << ipAddressBase << (100 + endpointVector->size());
+
+    bsl::vector<ntsa::IpAddress> ipAddressList;
+    ipAddressList.push_back(ntsa::IpAddress(primary.str()));
+    ipAddressList.push_back(ntsa::IpAddress("10.0.2.100"));
+
+    ntsa::Error error = resolver->setIpAddress(domainName, ipAddressList);
+    NTSCFG_TEST_OK(error);
+
+    if (event.context().attemptsRemaining() == 0) {
+        semaphore->post();
+    }
+}
+
 void StreamSocketTest::processConnectCallbackThread(
         const bsl::shared_ptr<ntci::StreamSocket>& streamSocket,
         const bsl::shared_ptr<ntci::Proactor>&     proactor,
@@ -3270,6 +3445,16 @@ NTSCFG_TEST_FUNCTION(ntcp::StreamSocketTest::verifyConnectStrategy)
         ntsa::Transport::e_TCP_IPV4_STREAM,
         1,
         &ntcp::StreamSocketTest::verifyConnectStrategyVariation);
+}
+
+NTSCFG_TEST_FUNCTION(
+    ntcp::StreamSocketTest::verifyConnectStrategyResolveIntoSingle)
+{
+    StreamSocketTest::Framework::execute(
+        ntsa::Transport::e_TCP_IPV4_STREAM,
+        1,
+        &ntcp::StreamSocketTest::
+            verifyConnectStrategyResolveIntoSingleVariation);
 }
 
 NTSCFG_TEST_FUNCTION(ntcp::StreamSocketTest::verifyConnectCallbackThread)
