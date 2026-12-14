@@ -3699,7 +3699,7 @@ ntsa::Error StreamSocket::privateSendRaw(
         entry.setForeignHandle(options.foreignHandle().value());
     }
 
-    if (callback) {
+    if (callback && !context.zeroCopy()) {
         entry.setCallback(callback);
     }
 
