@@ -592,7 +592,7 @@ ntsa::Error SocketOptionUtil::setTimestampIncomingData(ntsa::Handle socket,
         return ntsa::Error(ntsa::Error::e_INVALID);
     }
 
-    optionValue = 
+    optionValue =
         ntsu::TimestampUtil::setRxTimestamps(optionValue, timestampFlag);
 
     rc = setsockopt(socket,
@@ -645,7 +645,7 @@ ntsa::Error SocketOptionUtil::setTimestampOutgoingData(ntsa::Handle socket,
         return ntsa::Error(ntsa::Error::e_INVALID);
     }
 
-    optionValue = 
+    optionValue =
         ntsu::TimestampUtil::setTxTimestamps(optionValue, timestampFlag);
 
     rc = setsockopt(socket,
@@ -2425,6 +2425,20 @@ ntsa::Error SocketOptionUtil::setDebug(ntsa::Handle socket, bool debugFlag)
 ntsa::Error SocketOptionUtil::setReuseAddress(ntsa::Handle socket,
                                               bool         reuseAddress)
 {
+    WSAPROTOCOL_INFO protocolInfo;
+
+    int protocolInfoSize = static_cast<int>(sizeof protocolInfo);
+
+    int rc = getsockopt(socket,
+                        SOL_SOCKET,
+                        SO_PROTOCOL_INFOW,
+                        reinterpret_cast<char*>(&protocolInfo),
+                        &protocolInfoSize);
+
+    if (rc == 0 && protocolInfo.iAddressFamily == AF_UNIX) {
+        return ntsa::Error();
+    }
+
     BOOL optionValue = static_cast<int>(reuseAddress);
 
     int rc = setsockopt(socket,

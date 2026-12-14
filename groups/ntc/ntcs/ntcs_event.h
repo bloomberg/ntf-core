@@ -281,7 +281,7 @@ class Event
 
 #elif defined(BSLS_PLATFORM_OS_WINDOWS)
 
-    char d_address[192];
+    char d_address[256];
 
 #else
 #error Not implemented
