@@ -3052,7 +3052,7 @@ ntsa::Error DatagramSocket::receive(ntca::ReceiveContext*       context,
         if (!entry.endpoint().isNull()) {
             context->setEndpoint(entry.endpoint().value());
         }
-        *data = *entry.data();
+        data->moveBuffers(entry.data().get());
 
         NTCS_METRICS_UPDATE_READ_QUEUE_DELAY(entry.delay());
 
