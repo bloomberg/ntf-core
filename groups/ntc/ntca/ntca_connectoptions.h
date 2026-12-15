@@ -62,11 +62,19 @@ namespace ntca {
 ///
 /// @li @b retryInterval:
 /// The interval between connection attempts, if and when the initial attempt
-/// fails and the retry count is greater than zero. The default value is null,
-/// which indicates an implementation-chosen default retry interval is used.
+/// fails and the retry count is greater than zero. A positive retry interval
+/// both limits the time allowed for each attempt to complete, and sets the
+/// minimum time between the start of consecutive attempts. A retry interval of
+/// zero indicates that each retry is attempted as soon as the previous attempt
+/// fails, and that the time allowed for each attempt to complete is limited
+/// only by the operating system and the deadline, if any. The default value is
+/// null, which is interpreted as zero. A negative value is also interpreted as
+/// zero.
 ///
 /// @li @b retryBackoff
-/// The geometric or exponential backoff policy, with optional jitter.
+/// The geometric or exponential backoff policy, with optional jitter, applied
+/// to the retry interval after each attempt. The retry backoff has no effect
+/// when the retry interval is zero.
 ///
 /// @li @b ipAddressFallback:
 /// The implied IP address when no domain name or IP address is explicitly

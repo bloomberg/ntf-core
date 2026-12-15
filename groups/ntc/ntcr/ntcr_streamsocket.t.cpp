@@ -43,6 +43,7 @@ BSLS_IDENT_RCSID(ntcr_streamsocket_t_cpp, "$Id$ $CSID$")
 #include <ntsi_streamsocket.h>
 
 #include <bdlt_currenttime.h>
+#include <bslmt_timedsemaphore.h>
 
 using namespace BloombergLP;
 
@@ -90,6 +91,23 @@ class StreamSocketTest
     // count of the maximum representable value results in a connection
     // attempt for the specified 'transport' using the specified 'reactor'.
     static void verifyConnectRetryCountMaxVariation(
+        ntsa::Transport::Value                transport,
+        const bsl::shared_ptr<ntci::Reactor>& reactor,
+        bslma::Allocator*                     allocator);
+
+    // Execute the concern to test that each retry is attempted as soon as
+    // the previous attempt fails when the retry interval is unset or zero for
+    // the specified 'transport' using the specified 'reactor'.
+    static void verifyConnectRetryIntervalZeroVariation(
+        ntsa::Transport::Value                transport,
+        const bsl::shared_ptr<ntci::Reactor>& reactor,
+        bslma::Allocator*                     allocator);
+
+    // Execute the concern to test that a long sequence of retries, each of
+    // which fails synchronously, completes without recursion when the retry
+    // interval is zero for the specified 'transport' using the specified
+    // 'reactor'.
+    static void verifyConnectRetryIntervalZeroSyncFailureVariation(
         ntsa::Transport::Value                transport,
         const bsl::shared_ptr<ntci::Reactor>& reactor,
         bslma::Allocator*                     allocator);
@@ -250,6 +268,18 @@ class StreamSocketTest
         bslmt::Semaphore*                        semaphore,
         const ntca::ConnectEvent&                event);
 
+    /// Increment the specified 'numEvents' and, if the specified 'event' is
+    /// not the failure of a connection attempt with the error 'e_INVALID'
+    /// and the number of attempts remaining implied by the specified
+    /// 'retryCount', increment the specified 'numUnexpected'. Post to the
+    /// specified 'semaphore' once no attempts remain.
+    static void processConnectRetryIntervalZero(
+        bsl::size_t               retryCount,
+        bsl::size_t*              numEvents,
+        bsl::size_t*              numUnexpected,
+        bslmt::TimedSemaphore*    semaphore,
+        const ntca::ConnectEvent& event);
+
   public:
     // Concern: Breathing test.
     static void verifyBreathing();
@@ -376,6 +406,15 @@ class StreamSocketTest
     // representable value does not overflow the retry count, and results in
     // a connection attempt.
     static void verifyConnectRetryCountMax();
+
+    // Concern: Each retry is attempted as soon as the previous attempt fails
+    // when the retry interval is unset or zero.
+    static void verifyConnectRetryIntervalZero();
+
+    // Concern: A long sequence of retries, each of which fails
+    // synchronously, completes without recursion when the retry interval is
+    // zero.
+    static void verifyConnectRetryIntervalZeroSyncFailure();
 
     // Concern: The connect callback is invoked on one of the I/O threads
     // assigned to process the socket, and not one of the I/O threads used to
@@ -2086,6 +2125,197 @@ void StreamSocketTest::verifyConnectRetryCountMaxVariation(
     reactor->stop();
 }
 
+void StreamSocketTest::verifyConnectRetryIntervalZeroVariation(
+    ntsa::Transport::Value                transport,
+    const bsl::shared_ptr<ntci::Reactor>& reactor,
+    bslma::Allocator*                     allocator)
+{
+    // Concern: Each retry is attempted as soon as the previous attempt fails
+    // when the retry interval is unset or zero.
+
+    NTCI_LOG_CONTEXT();
+
+    NTCI_LOG_DEBUG("Stream socket connect retry interval zero test starting");
+
+    const bsl::size_t k_RETRY_COUNT = 3;
+
+    ntsa::Error error;
+
+    bsl::shared_ptr<ntcs::Metrics> metrics;
+
+    ntca::ResolverConfig resolverConfig;
+    resolverConfig.setClientEnabled(false);
+    resolverConfig.setSystemEnabled(false);
+
+    bsl::shared_ptr<ntcdns::Resolver> resolver;
+    resolver.createInplace(allocator, resolverConfig, allocator);
+
+    error = resolver->addIpAddress("my.test.domain",
+                                   ntsa::IpAddress("10.0.1.100"));
+    NTSCFG_TEST_OK(error);
+
+    // Variation 0: the retry interval is unset.
+    // Variation 1: the retry interval is explicitly zero.
+
+    for (bsl::size_t variation = 0; variation < 2; ++variation) {
+        NTCI_LOG_STREAM_DEBUG << "Testing variation " << variation
+                              << NTCI_LOG_STREAM_END;
+
+        bsl::shared_ptr<ntcd::StreamSocket> basicStreamSocket;
+        basicStreamSocket.createInplace(allocator, allocator);
+
+        error = basicStreamSocket->open(transport);
+        NTSCFG_TEST_OK(error);
+
+        ntca::StreamSocketOptions streamSocketOptions;
+        streamSocketOptions.setTransport(transport);
+
+        bsl::shared_ptr<ntcr::StreamSocket> streamSocket;
+        streamSocket.createInplace(allocator,
+                                   streamSocketOptions,
+                                   resolver,
+                                   reactor,
+                                   reactor,
+                                   metrics,
+                                   allocator);
+
+        error = streamSocket->open(transport, basicStreamSocket);
+        NTSCFG_TEST_OK(error);
+
+        // Do not set a deadline: a deadline would complete the connection
+        // operation even if no retry were attempted.
+
+        ntca::ConnectOptions connectOptions;
+        connectOptions.setRetryCount(k_RETRY_COUNT);
+
+        if (variation == 1) {
+            connectOptions.setRetryInterval(bsls::TimeInterval(0));
+        }
+
+        ntci::ConnectFuture connectFuture;
+
+        error = streamSocket->connect("my.test.domain:12345",
+                                      connectOptions,
+                                      connectFuture);
+        NTSCFG_TEST_OK(error);
+
+        for (bsl::size_t i = 0; i <= k_RETRY_COUNT; ++i) {
+            bsls::TimeInterval timeout = bdlt::CurrentTime::now();
+            timeout.addSeconds(10);
+
+            ntci::ConnectResult connectResult;
+            error = connectFuture.wait(&connectResult, timeout);
+            NTSCFG_TEST_OK(error);
+
+            NTCI_LOG_STREAM_DEBUG << "Connect event = "
+                                  << connectResult.event()
+                                  << NTCI_LOG_STREAM_END;
+
+            NTSCFG_TEST_EQ(connectResult.event().type(),
+                           ntca::ConnectEventType::e_ERROR);
+
+            NTSCFG_TEST_EQ(connectResult.event().context().endpoint(),
+                           ntsa::Endpoint("10.0.1.100:12345"));
+
+            NTSCFG_TEST_EQ(
+                connectResult.event().context().attemptsRemaining(),
+                k_RETRY_COUNT - i);
+        }
+    }
+
+    NTCI_LOG_DEBUG("Stream socket connect retry interval zero test complete");
+
+    reactor->stop();
+}
+
+void StreamSocketTest::verifyConnectRetryIntervalZeroSyncFailureVariation(
+    ntsa::Transport::Value                transport,
+    const bsl::shared_ptr<ntci::Reactor>& reactor,
+    bslma::Allocator*                     allocator)
+{
+    // Concern: A long sequence of retries, each of which fails
+    // synchronously, completes without recursion when the retry interval is
+    // zero.
+
+    NTCI_LOG_CONTEXT();
+
+    NTCI_LOG_DEBUG("Stream socket connect retry interval zero synchronous "
+                   "failure test starting");
+
+    const bsl::size_t k_RETRY_COUNT = 10000;
+
+    ntsa::Error error;
+
+    bsl::shared_ptr<ntcs::Metrics> metrics;
+
+    ntca::ResolverConfig resolverConfig;
+    resolverConfig.setClientEnabled(false);
+    resolverConfig.setSystemEnabled(false);
+
+    bsl::shared_ptr<ntcdns::Resolver> resolver;
+    resolver.createInplace(allocator, resolverConfig, allocator);
+
+    bsl::shared_ptr<ntcd::StreamSocket> basicStreamSocket;
+    basicStreamSocket.createInplace(allocator, allocator);
+
+    error = basicStreamSocket->open(transport);
+    NTSCFG_TEST_OK(error);
+
+    ntca::StreamSocketOptions streamSocketOptions;
+    streamSocketOptions.setTransport(transport);
+
+    bsl::shared_ptr<ntcr::StreamSocket> streamSocket;
+    streamSocket.createInplace(allocator,
+                               streamSocketOptions,
+                               resolver,
+                               reactor,
+                               reactor,
+                               metrics,
+                               allocator);
+
+    error = streamSocket->open(transport, basicStreamSocket);
+    NTSCFG_TEST_OK(error);
+
+    ntca::ConnectOptions connectOptions;
+    connectOptions.setRetryCount(k_RETRY_COUNT);
+
+    bsl::size_t           numEvents     = 0;
+    bsl::size_t           numUnexpected = 0;
+    bslmt::TimedSemaphore semaphore;
+
+    ntci::ConnectCallback connectCallback =
+        streamSocket->createConnectCallback(
+            NTCCFG_BIND(&StreamSocketTest::processConnectRetryIntervalZero,
+                        k_RETRY_COUNT,
+                        &numEvents,
+                        &numUnexpected,
+                        &semaphore,
+                        NTCCFG_BIND_PLACEHOLDER_2),
+            allocator);
+
+    // The name is missing its port, so the resolver synchronously fails to
+    // resolve it, and so each attempt fails synchronously.
+
+    error = streamSocket->connect("my.test.domain:",
+                                  connectOptions,
+                                  connectCallback);
+    NTSCFG_TEST_OK(error);
+
+    bsls::TimeInterval timeout = bdlt::CurrentTime::now();
+    timeout.addSeconds(60);
+
+    int rc = semaphore.timedWait(timeout);
+    NTSCFG_TEST_EQ(rc, 0);
+
+    NTSCFG_TEST_EQ(numEvents, k_RETRY_COUNT + 1);
+    NTSCFG_TEST_EQ(numUnexpected, 0);
+
+    NTCI_LOG_DEBUG("Stream socket connect retry interval zero synchronous "
+                   "failure test complete");
+
+    reactor->stop();
+}
+
 
 
 void StreamSocketTest::verifyConnectCallbackThreadVariation(
@@ -3148,6 +3378,29 @@ void StreamSocketTest::processConnectStrategyResolveIntoSingle(
 
     ntsa::Error error = resolver->setIpAddress(domainName, ipAddressList);
     NTSCFG_TEST_OK(error);
+
+    if (event.context().attemptsRemaining() == 0) {
+        semaphore->post();
+    }
+}
+
+void StreamSocketTest::processConnectRetryIntervalZero(
+    bsl::size_t               retryCount,
+    bsl::size_t*              numEvents,
+    bsl::size_t*              numUnexpected,
+    bslmt::TimedSemaphore*    semaphore,
+    const ntca::ConnectEvent& event)
+{
+    const bsl::size_t expectedAttemptsRemaining = retryCount - *numEvents;
+
+    if (event.type() != ntca::ConnectEventType::e_ERROR ||
+        event.context().error() != ntsa::Error(ntsa::Error::e_INVALID) ||
+        event.context().attemptsRemaining() != expectedAttemptsRemaining)
+    {
+        ++(*numUnexpected);
+    }
+
+    ++(*numEvents);
 
     if (event.context().attemptsRemaining() == 0) {
         semaphore->post();
@@ -4325,6 +4578,16 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyShutdownEsoterica4)
             .ONCE()
             .RETURN(ntsa::Error::invalid());
 
+        // The retry interval is zero, so the next connection attempt is
+        // scheduled as soon as this attempt fails.
+
+        NTF_EXPECT(*test.d_connectRetryTimerMock,
+                   schedule,
+                   IGNORE_ARG,
+                   IGNORE_ARG)
+            .ONCE()
+            .RETURN(ntsa::Error());
+
         ntca::ReactorEvent                   event;
         bsl::shared_ptr<ntci::ReactorSocket> reactorSocket = socket;
         reactorSocket->processSocketWritable(event);
@@ -4506,6 +4769,16 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyShutdownEsoterica5)
             .ONCE()
             .SAVE_ARG_2(ntscfg::Mock::TO(&detachCallback))
             .RETURN(StreamSocketTest::Fixture::k_NO_ERROR);
+
+        // The retry interval is zero, so the next connection attempt is
+        // scheduled as soon as this attempt fails.
+
+        NTF_EXPECT(*test.d_connectRetryTimerMock,
+                   schedule,
+                   IGNORE_ARG,
+                   IGNORE_ARG)
+            .ONCE()
+            .RETURN(ntsa::Error());
 
         ntca::ReactorEvent                   event;
         bsl::shared_ptr<ntci::ReactorSocket> reactorSocket = socket;
@@ -5305,6 +5578,16 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyCloseEsoterica4)
             .ONCE()
             .RETURN(ntsa::Error::invalid());
 
+        // The retry interval is zero, so the next connection attempt is
+        // scheduled as soon as this attempt fails.
+
+        NTF_EXPECT(*test.d_connectRetryTimerMock,
+                   schedule,
+                   IGNORE_ARG,
+                   IGNORE_ARG)
+            .ONCE()
+            .RETURN(ntsa::Error());
+
         ntca::ReactorEvent                   event;
         bsl::shared_ptr<ntci::ReactorSocket> reactorSocket = socket;
         reactorSocket->processSocketWritable(event);
@@ -5491,6 +5774,16 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyCloseEsoterica5)
             .ONCE()
             .SAVE_ARG_2(ntscfg::Mock::TO(&detachCallback))
             .RETURN(StreamSocketTest::Fixture::k_NO_ERROR);
+
+        // The retry interval is zero, so the next connection attempt is
+        // scheduled as soon as this attempt fails.
+
+        NTF_EXPECT(*test.d_connectRetryTimerMock,
+                   schedule,
+                   IGNORE_ARG,
+                   IGNORE_ARG)
+            .ONCE()
+            .RETURN(ntsa::Error());
 
         ntca::ReactorEvent                   event;
         bsl::shared_ptr<ntci::ReactorSocket> reactorSocket = socket;
@@ -5888,6 +6181,16 @@ NTSCFG_TEST_FUNCTION(
             .SAVE_ARG_2(ntscfg::Mock::TO(&detachCallback))
             .RETURN(StreamSocketTest::Fixture::k_NO_ERROR);
 
+        // The retry interval is zero, so the next connection attempt is
+        // scheduled as soon as this attempt fails.
+
+        NTF_EXPECT(*test.d_connectRetryTimerMock,
+                   schedule,
+                   IGNORE_ARG,
+                   IGNORE_ARG)
+            .ONCE()
+            .RETURN(ntsa::Error());
+
         ntca::ReactorEvent                   event;
         bsl::shared_ptr<ntci::ReactorSocket> reactorSocket = socket;
         reactorSocket->processSocketWritable(event);
@@ -6142,6 +6445,24 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyConnectStrategy)
         ntsa::Transport::e_TCP_IPV4_STREAM,
         1,
         &ntcr::StreamSocketTest::verifyConnectStrategyVariation);
+}
+
+NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyConnectRetryIntervalZero)
+{
+    StreamSocketTest::Framework::execute(
+        ntsa::Transport::e_TCP_IPV4_STREAM,
+        1,
+        &ntcr::StreamSocketTest::verifyConnectRetryIntervalZeroVariation);
+}
+
+NTSCFG_TEST_FUNCTION(
+    ntcr::StreamSocketTest::verifyConnectRetryIntervalZeroSyncFailure)
+{
+    StreamSocketTest::Framework::execute(
+        ntsa::Transport::e_TCP_IPV4_STREAM,
+        1,
+        &ntcr::StreamSocketTest::
+            verifyConnectRetryIntervalZeroSyncFailureVariation);
 }
 
 NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyConnectRetryCountMax)
