@@ -1603,6 +1603,21 @@ void StreamSocket::privateFailConnect(
                 }
             }
             d_openState.set(ntcs::OpenState::e_WAITING);
+
+            // A retry interval of zero indicates that the next attempt is
+            // made as soon as this attempt fails. Schedule that attempt
+            // through the retry timer, rather than starting it here, so that
+            // it is made only after the failure of this attempt has been
+            // announced and the socket has been detached, and so that a
+            // sequence of attempts that each fail synchronously does not
+            // recurse.
+
+            if (d_connectRetryTimer_sp &&
+                d_connectOptions.retryInterval().valueOr(
+                    bsls::TimeInterval()) == bsls::TimeInterval())
+            {
+                d_connectRetryTimer_sp->schedule(this->currentTime());
+            }
         }
 
         if (d_detachState.mode() != ntcs::DetachMode::e_INITIATED) {
@@ -4735,11 +4750,16 @@ void StreamSocket::privateRetryConnect(
             ntca::ConnectStrategy::e_RESOLVE_INTO_SINGLE);
 
     if (connectStrategy == ntca::ConnectStrategy::e_RESOLVE_INTO_SINGLE) {
-        if (d_connectEndpointVector.empty()) {
-            BSLS_ASSERT(!d_connectName.empty());
+        // When connecting to a name, re-resolve the name before each
+        // connection attempt and connect to the first endpoint returned by
+        // the resolver. Otherwise, connect to the explicit endpoint.
+
+        if (!d_connectName.empty()) {
+            d_connectEndpointVector.clear();
             this->privateRetryConnectToName(self);
         }
         else {
+            BSLS_ASSERT(!d_connectEndpointVector.empty());
             this->privateRetryConnectToEndpoint(self);
         }
     }
@@ -5719,7 +5739,13 @@ ntsa::Error StreamSocket::connect(const ntsa::Endpoint&        endpoint,
     }
 
     if (d_connectOptions.retryCount().value() > 1) {
-        if (d_connectOptions.retryInterval().isNull()) {
+        // Interpret an unset or negative retry interval as zero, which
+        // indicates that each retry is attempted as soon as the previous
+        // attempt fails, rather than periodically.
+
+        if (d_connectOptions.retryInterval().isNull() ||
+            d_connectOptions.retryInterval().value() < bsls::TimeInterval())
+        {
             d_connectOptions.setRetryInterval(bsls::TimeInterval(0));
         }
     }
@@ -5782,9 +5808,18 @@ ntsa::Error StreamSocket::connect(const ntsa::Endpoint&        endpoint,
         d_connectRetryTimer_sp =
             this->createTimer(timerOptions, timerCallback, d_allocator_p);
 
-        d_connectRetryTimer_sp->schedule(
-            this->currentTime(),
-            d_connectOptions.retryInterval().value());
+        if (d_connectOptions.retryInterval().value() == bsls::TimeInterval()) {
+            // Schedule only the initial attempt: each retry is scheduled when
+            // the previous attempt fails. Note that a timer with a zero
+            // period does not recur.
+
+            d_connectRetryTimer_sp->schedule(this->currentTime());
+        }
+        else {
+            d_connectRetryTimer_sp->schedule(
+                this->currentTime(),
+                d_connectOptions.retryInterval().value());
+        }
     }
 
     return ntsa::Error();
@@ -5845,12 +5880,20 @@ ntsa::Error StreamSocket::connect(const bsl::string&           name,
         d_connectOptions.setRetryCount(1);
     }
     else {
-        d_connectOptions.setRetryCount(d_connectOptions.retryCount().value() +
-                                       1);
+        const bsl::size_t retryCount = d_connectOptions.retryCount().value();
+        if (retryCount != bsl::numeric_limits<bsl::size_t>::max()) {
+            d_connectOptions.setRetryCount(retryCount + 1);
+        }
     }
 
     if (d_connectOptions.retryCount().value() > 1) {
-        if (d_connectOptions.retryInterval().isNull()) {
+        // Interpret an unset or negative retry interval as zero, which
+        // indicates that each retry is attempted as soon as the previous
+        // attempt fails, rather than periodically.
+
+        if (d_connectOptions.retryInterval().isNull() ||
+            d_connectOptions.retryInterval().value() < bsls::TimeInterval())
+        {
             d_connectOptions.setRetryInterval(bsls::TimeInterval(0));
         }
     }
@@ -5913,9 +5956,18 @@ ntsa::Error StreamSocket::connect(const bsl::string&           name,
         d_connectRetryTimer_sp =
             this->createTimer(timerOptions, timerCallback, d_allocator_p);
 
-        d_connectRetryTimer_sp->schedule(
-            this->currentTime(),
-            d_connectOptions.retryInterval().value());
+        if (d_connectOptions.retryInterval().value() == bsls::TimeInterval()) {
+            // Schedule only the initial attempt: each retry is scheduled when
+            // the previous attempt fails. Note that a timer with a zero
+            // period does not recur.
+
+            d_connectRetryTimer_sp->schedule(this->currentTime());
+        }
+        else {
+            d_connectRetryTimer_sp->schedule(
+                this->currentTime(),
+                d_connectOptions.retryInterval().value());
+        }
     }
 
     return ntsa::Error();
