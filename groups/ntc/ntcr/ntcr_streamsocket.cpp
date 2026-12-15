@@ -3467,9 +3467,11 @@ void StreamSocket::privateRearmAfterNotification(
     const bsl::shared_ptr<StreamSocket>& self)
 {
     if (d_oneShot) {
-        ntcs::ObserverRef<ntci::Reactor> reactorRef(&d_reactor);
-        if (reactorRef) {
-            reactorRef->showNotifications(self);
+        if (d_detachState.mode() == ntcs::DetachMode::e_IDLE) {
+            ntcs::ObserverRef<ntci::Reactor> reactorRef(&d_reactor);
+            if (reactorRef) {
+                reactorRef->showNotifications(self);
+            }
         }
     }
 }

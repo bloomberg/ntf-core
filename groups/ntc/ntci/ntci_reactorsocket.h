@@ -27,6 +27,7 @@ BSLS_IDENT("$Id: $")
 #include <ntsa_notificationqueue.h>
 #include <ntsa_socketinfo.h>
 #include <ntsi_descriptor.h>
+#include <bsls_spinlock.h>
 #include <bsl_memory.h>
 
 namespace BloombergLP {
@@ -37,12 +38,13 @@ namespace ntci {
 /// reactor.
 ///
 /// @par Thread Safety
-/// This class is not thread safe.
+/// This class is thread safe.
 ///
 /// @ingroup module_ntci_reactor
 class ReactorSocketBase
 {
-    bsl::shared_ptr<void> d_reactorContext;
+    mutable bsls::SpinLock d_reactorContextLock;
+    bsl::shared_ptr<void>  d_reactorContext;
 
   private:
     ReactorSocketBase(const ReactorSocketBase&) BSLS_KEYWORD_DELETED;
@@ -60,7 +62,7 @@ class ReactorSocketBase
     void setReactorContext(const bsl::shared_ptr<void>& context);
 
     /// Return the context of the reactor socket within its reactor.
-    const bsl::shared_ptr<void>& getReactorContext() const;
+    bsl::shared_ptr<void> getReactorContext() const;
 };
 
 /// Provide an interface to handle the readiness of operations detected by a
@@ -103,6 +105,8 @@ class ReactorSocket : public ntci::ReactorSocketBase, public ntsi::Descriptor
 
 NTCCFG_INLINE
 ReactorSocketBase::ReactorSocketBase()
+: d_reactorContextLock(bsls::SpinLock::s_unlocked)
+, d_reactorContext()
 {
 }
 
@@ -114,12 +118,18 @@ ReactorSocketBase::~ReactorSocketBase()
 NTCCFG_INLINE
 void ReactorSocketBase::setReactorContext(const bsl::shared_ptr<void>& context)
 {
-    d_reactorContext = context;
+    bsl::shared_ptr<void> previous = context;
+    {
+        bsls::SpinLockGuard guard(&d_reactorContextLock);
+        d_reactorContext.swap(previous);
+    }
+    previous.reset();
 }
 
 NTCCFG_INLINE
-const bsl::shared_ptr<void>& ReactorSocketBase::getReactorContext() const
+bsl::shared_ptr<void> ReactorSocketBase::getReactorContext() const
 {
+    bsls::SpinLockGuard guard(&d_reactorContextLock);
     return d_reactorContext;
 }
 
