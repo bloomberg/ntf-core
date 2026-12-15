@@ -29,6 +29,7 @@ BSLS_IDENT_RCSID(ntcr_streamsocket_t_cpp, "$Id$ $CSID$")
 #include <ntcd_simulation.h>
 #include <ntcd_timer.h>
 #include <ntcdns_resolver.h>
+#include <ntci_closefuture.h>
 #include <ntci_connectfuture.h>
 #include <ntci_log.h>
 #include <ntcs_datapool.h>
@@ -40,6 +41,8 @@ BSLS_IDENT_RCSID(ntcr_streamsocket_t_cpp, "$Id$ $CSID$")
 #include <ntsa_transport.h>
 #include <ntscfg_mock.h>
 #include <ntsi_streamsocket.h>
+
+#include <bdlt_currenttime.h>
 
 using namespace BloombergLP;
 
@@ -79,6 +82,14 @@ class StreamSocketTest
     // strategy re-resolves the name before each connection attempt for the
     // specified 'transport' using the specified 'reactor'.
     static void verifyConnectStrategyResolveIntoSingleVariation(
+        ntsa::Transport::Value                transport,
+        const bsl::shared_ptr<ntci::Reactor>& reactor,
+        bslma::Allocator*                     allocator);
+
+    // Execute the concern to test that connecting to a name with a retry
+    // count of the maximum representable value results in a connection
+    // attempt for the specified 'transport' using the specified 'reactor'.
+    static void verifyConnectRetryCountMaxVariation(
         ntsa::Transport::Value                transport,
         const bsl::shared_ptr<ntci::Reactor>& reactor,
         bslma::Allocator*                     allocator);
@@ -360,6 +371,11 @@ class StreamSocketTest
     // before each connection attempt and connects to the first IP address
     // returned by the resolver.
     static void verifyConnectStrategyResolveIntoSingle();
+
+    // Concern: Connecting to a name with a retry count of the maximum
+    // representable value does not overflow the retry count, and results in
+    // a connection attempt.
+    static void verifyConnectRetryCountMax();
 
     // Concern: The connect callback is invoked on one of the I/O threads
     // assigned to process the socket, and not one of the I/O threads used to
@@ -1971,6 +1987,101 @@ void StreamSocketTest::verifyConnectStrategyResolveIntoSingleVariation(
     }
 
     NTCI_LOG_DEBUG("Stream socket connect strategy single test complete");
+
+    reactor->stop();
+}
+
+void StreamSocketTest::verifyConnectRetryCountMaxVariation(
+    ntsa::Transport::Value                transport,
+    const bsl::shared_ptr<ntci::Reactor>& reactor,
+    bslma::Allocator*                     allocator)
+{
+    // Concern: Connecting to a name with a retry count of the maximum
+    // representable value does not overflow the retry count, and results in
+    // a connection attempt.
+
+    NTCI_LOG_CONTEXT();
+
+    NTCI_LOG_DEBUG("Stream socket connect retry count max test starting");
+
+    ntsa::Error error;
+
+    bsl::shared_ptr<ntcs::Metrics> metrics;
+
+    ntca::ResolverConfig resolverConfig;
+    resolverConfig.setClientEnabled(false);
+    resolverConfig.setSystemEnabled(false);
+
+    bsl::shared_ptr<ntcdns::Resolver> resolver;
+    resolver.createInplace(allocator, resolverConfig, allocator);
+
+    error = resolver->addIpAddress("my.test.domain",
+                                   ntsa::IpAddress("10.0.1.100"));
+    NTSCFG_TEST_OK(error);
+
+    bsl::shared_ptr<ntcd::StreamSocket> basicStreamSocket;
+    basicStreamSocket.createInplace(allocator, allocator);
+
+    error = basicStreamSocket->open(transport);
+    NTSCFG_TEST_OK(error);
+
+    ntca::StreamSocketOptions streamSocketOptions;
+    streamSocketOptions.setTransport(transport);
+
+    bsl::shared_ptr<ntcr::StreamSocket> streamSocket;
+    streamSocket.createInplace(allocator,
+                               streamSocketOptions,
+                               resolver,
+                               reactor,
+                               reactor,
+                               metrics,
+                               allocator);
+
+    error = streamSocket->open(transport, basicStreamSocket);
+    NTSCFG_TEST_OK(error);
+
+    bsls::TimeInterval retryInterval;
+    retryInterval.addMilliseconds(100);
+
+    // Do not set a deadline: a deadline would complete the connection
+    // operation even if no connection attempt were made.
+
+    ntca::ConnectOptions connectOptions;
+    connectOptions.setRetryCount(bsl::numeric_limits<bsl::size_t>::max());
+    connectOptions.setRetryInterval(retryInterval);
+
+    ntci::ConnectFuture connectFuture;
+
+    error = streamSocket->connect("my.test.domain:12345",
+                                  connectOptions,
+                                  connectFuture);
+    NTSCFG_TEST_OK(error);
+
+    bsls::TimeInterval timeout = bdlt::CurrentTime::now();
+    timeout.addSeconds(10);
+
+    ntci::ConnectResult connectResult;
+    error = connectFuture.wait(&connectResult, timeout);
+    NTSCFG_TEST_OK(error);
+
+    NTCI_LOG_STREAM_DEBUG << "Connect event = " << connectResult.event()
+                          << NTCI_LOG_STREAM_END;
+
+    NTSCFG_TEST_EQ(connectResult.event().type(),
+                   ntca::ConnectEventType::e_ERROR);
+
+    NTSCFG_TEST_EQ(connectResult.event().context().endpoint(),
+                   ntsa::Endpoint("10.0.1.100:12345"));
+
+    NTSCFG_TEST_GT(connectResult.event().context().attemptsRemaining(), 0);
+
+    ntci::CloseFuture closeFuture;
+    streamSocket->close(closeFuture);
+    ntci::CloseResult closeResult;
+    error = closeFuture.wait(&closeResult);
+    NTSCFG_TEST_OK(error);
+
+    NTCI_LOG_DEBUG("Stream socket connect retry count max test complete");
 
     reactor->stop();
 }
@@ -6031,6 +6142,14 @@ NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyConnectStrategy)
         ntsa::Transport::e_TCP_IPV4_STREAM,
         1,
         &ntcr::StreamSocketTest::verifyConnectStrategyVariation);
+}
+
+NTSCFG_TEST_FUNCTION(ntcr::StreamSocketTest::verifyConnectRetryCountMax)
+{
+    StreamSocketTest::Framework::execute(
+        ntsa::Transport::e_TCP_IPV4_STREAM,
+        1,
+        &ntcr::StreamSocketTest::verifyConnectRetryCountMaxVariation);
 }
 
 NTSCFG_TEST_FUNCTION(
