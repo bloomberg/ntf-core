@@ -71,6 +71,9 @@ class SocketOptionUtilTest
 
     // TODO
     static void verifyCase9();
+
+    // Verify setting reuse address on a local stream socket succeeds.
+    static void verifyCase10();
 };
 
 // Undefine to test all socket types.
@@ -1638,7 +1641,7 @@ NTSCFG_TEST_FUNCTION(ntsu::SocketOptionUtilTest::verifyCase5)
                 NTSCFG_TEST_OK(error);
                 NTSCFG_TEST_TRUE(timestampIncomingData);
 
-                // Ensure TX timestamps cannot be enabled on the listener 
+                // Ensure TX timestamps cannot be enabled on the listener
                 // socket because TX timestamps can only be enabled on
                 // connected sockets.
 
@@ -2323,6 +2326,38 @@ NTSCFG_TEST_FUNCTION(ntsu::SocketOptionUtilTest::verifyCase9)
 #endif
     }
     NTSCFG_TEST_EQ(ta.numBlocksInUse(), 0);
+}
+
+NTSCFG_TEST_FUNCTION(ntsu::SocketOptionUtilTest::verifyCase10)
+{
+    // Concern: Setting SO_REUSEADDR on an unbound local stream socket
+    // succeeds on every platform, through both the raw and union APIs.
+
+    if (!ntsu::AdapterUtil::supportsLocalStream()) {
+        return;
+    }
+
+    ntsa::Error error;
+
+    ntsa::Handle socket;
+    error = ntsu::SocketUtil::create(&socket, ntsa::Transport::e_LOCAL_STREAM);
+    NTSCFG_TEST_OK(error);
+
+    const bool INPUT[] = {false, true};
+
+    for (bsl::size_t i = 0; i < sizeof INPUT / sizeof INPUT[0]; ++i) {
+        error = ntsu::SocketOptionUtil::setReuseAddress(socket, INPUT[i]);
+        NTSCFG_TEST_OK(error);
+
+        ntsa::SocketOption option;
+        option.makeReuseAddress(INPUT[i]);
+
+        error = ntsu::SocketOptionUtil::setOption(socket, option);
+        NTSCFG_TEST_OK(error);
+    }
+
+    error = ntsu::SocketUtil::close(socket);
+    NTSCFG_TEST_OK(error);
 }
 
 }  // close namespace ntsu

@@ -398,6 +398,10 @@ class SystemTest
         const bsl::shared_ptr<ntci::Scheduler>& scheduler,
         bslma::Allocator*                       allocator);
 
+    static void concernListenerSocketAcceptLocal(
+        const bsl::shared_ptr<ntci::Scheduler>& scheduler,
+        bslma::Allocator*                       allocator);
+
     static void concernInterfaceFunctionAndTimerDistribution(
         const bsl::shared_ptr<ntci::Scheduler>& scheduler,
         bslma::Allocator*                       allocator);
@@ -502,6 +506,7 @@ class SystemTest
     static void verifyDatagramSocketRelease();
     static void verifyStreamSocketHandleTransfer();
     static void verifyDatagramSocketHandleTransfer();
+    static void verifyListenerSocketAcceptLocal();
 
     static void verifyInterfaceFunctionAndTimerDistribution();
     static void verifyInterfaceSocketInfo();
@@ -12227,6 +12232,114 @@ void SystemTest::concernDatagramSocketHandleTransfer(
 #endif
 }
 
+void SystemTest::concernListenerSocketAcceptLocal(
+    const bsl::shared_ptr<ntci::Scheduler>& scheduler,
+    bslma::Allocator*                       allocator)
+{
+    // Concern: A local stream listener socket accepts several connections
+    // from peers whose names have the maximum length, and the accepted
+    // sockets report the peer's name as their remote endpoint.
+
+    if (!ntsu::AdapterUtil::supportsLocalStream()) {
+        return;
+    }
+
+    const ntsa::Transport::Value transport = ntsa::Transport::e_LOCAL_STREAM;
+
+    const bsl::size_t k_NUM_CONNECTIONS = 10;
+
+    ntsa::Error error;
+
+    ntca::ListenerSocketOptions listenerSocketOptions;
+    listenerSocketOptions.setTransport(transport);
+    listenerSocketOptions.setSourceEndpoint(SystemTest::any(transport));
+    listenerSocketOptions.setBacklog(k_NUM_CONNECTIONS);
+
+    bsl::shared_ptr<ntci::ListenerSocket> listenerSocket =
+        scheduler->createListenerSocket(listenerSocketOptions, allocator);
+
+    error = listenerSocket->open();
+    NTSCFG_TEST_OK(error);
+
+    error = listenerSocket->listen();
+    NTSCFG_TEST_OK(error);
+
+    for (bsl::size_t i = 0; i < k_NUM_CONNECTIONS; ++i) {
+        ntci::AcceptFuture acceptFuture;
+        error = listenerSocket->accept(ntca::AcceptOptions(), acceptFuture);
+        NTSCFG_TEST_OK(error);
+
+        ntsa::LocalName uniqueName;
+        error = ntsa::LocalName::generateUnique(&uniqueName);
+        NTSCFG_TEST_OK(error);
+
+        ntsa::LocalName clientName;
+        if (uniqueName.isAbstract()) {
+            error = clientName.setAbstract();
+            NTSCFG_TEST_OK(error);
+        }
+
+        bsl::string clientPath(uniqueName.value());
+        clientPath.resize(ntsa::LocalName::k_MAX_PATH_LENGTH -
+                              (uniqueName.isAbstract() ? 1 : 0),
+                          'x');
+
+        error = clientName.setValue(clientPath);
+        NTSCFG_TEST_OK(error);
+
+        ntca::StreamSocketOptions streamSocketOptions;
+        streamSocketOptions.setTransport(transport);
+        streamSocketOptions.setSourceEndpoint(ntsa::Endpoint(clientName));
+
+        bsl::shared_ptr<ntci::StreamSocket> clientSocket =
+            scheduler->createStreamSocket(streamSocketOptions, allocator);
+
+        ntci::ConnectFuture connectFuture;
+        error = clientSocket->connect(listenerSocket->sourceEndpoint(),
+                                      ntca::ConnectOptions(),
+                                      connectFuture);
+        NTSCFG_TEST_OK(error);
+
+        ntci::ConnectResult connectResult;
+        error = connectFuture.wait(&connectResult);
+        NTSCFG_TEST_OK(error);
+        NTSCFG_TEST_OK(connectResult.event().context().error());
+
+        ntci::AcceptResult acceptResult;
+        error = acceptFuture.wait(&acceptResult);
+        NTSCFG_TEST_OK(error);
+        NTSCFG_TEST_OK(acceptResult.event().context().error());
+
+        bsl::shared_ptr<ntci::StreamSocket> serverSocket =
+            acceptResult.streamSocket();
+        NTSCFG_TEST_TRUE(serverSocket);
+
+        NTSCFG_TEST_EQ(serverSocket->remoteEndpoint(),
+                       clientSocket->sourceEndpoint());
+
+        ntci::CloseFuture clientCloseFuture;
+        clientSocket->close(clientCloseFuture);
+
+        ntci::CloseResult clientCloseResult;
+        error = clientCloseFuture.wait(&clientCloseResult);
+        NTSCFG_TEST_OK(error);
+
+        ntci::CloseFuture serverCloseFuture;
+        serverSocket->close(serverCloseFuture);
+
+        ntci::CloseResult serverCloseResult;
+        error = serverCloseFuture.wait(&serverCloseResult);
+        NTSCFG_TEST_OK(error);
+    }
+
+    ntci::CloseFuture listenerCloseFuture;
+    listenerSocket->close(listenerCloseFuture);
+
+    ntci::CloseResult listenerCloseResult;
+    error = listenerCloseFuture.wait(&listenerCloseResult);
+    NTSCFG_TEST_OK(error);
+}
+
 void SystemTest::concernInterfaceFunctionAndTimerDistribution(
     const bsl::shared_ptr<ntci::Scheduler>& scheduler,
     bslma::Allocator*                       allocator)
@@ -14427,6 +14540,12 @@ NTSCFG_TEST_FUNCTION(ntcf::SystemTest::verifyStreamSocketHandleTransfer)
 NTSCFG_TEST_FUNCTION(ntcf::SystemTest::verifyDatagramSocketHandleTransfer)
 {
     test::concern(&test::concernDatagramSocketHandleTransfer,
+                  NTSCFG_TEST_ALLOCATOR);
+}
+
+NTSCFG_TEST_FUNCTION(ntcf::SystemTest::verifyListenerSocketAcceptLocal)
+{
+    test::concern(&test::concernListenerSocketAcceptLocal,
                   NTSCFG_TEST_ALLOCATOR);
 }
 
