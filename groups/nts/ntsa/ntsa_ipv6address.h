@@ -67,8 +67,10 @@ class Ipv6Address
     enum {
         /// The maximum required capacity of a buffer to store the longest
         /// textual representation of an IPv6 addresses, including the scope
-        /// ID, but not including the null terminator.
-        MAX_TEXT_LENGTH = 39 + 4
+        /// ID, but not including the null terminator: eight groups of four
+        /// hexadecimal digits separated by colons, followed by '%' and the
+        /// decimal representation of a 32-bit scope ID.
+        MAX_TEXT_LENGTH = 39 + 1 + 10
     };
 
     /// Create a new IPv6 address having a default value.
@@ -109,7 +111,11 @@ class Ipv6Address
 
     /// Set the value of this object from the value parsed from its textual
     /// representation. Return true if the 'text' is in a valid format and
-    /// was parsed successfully, otherwise return false.
+    /// was parsed successfully, otherwise return false and reset the value
+    /// of this object. The valid format is described in RFC 4291 section
+    /// 2.2, optionally followed by '%' and a decimal scope ID not greater
+    /// than 65535. Note that addresses with an embedded IPv4 address, e.g.
+    /// "::ffff:1.2.3.4", are not supported.
     bool parse(const bslstl::StringRef& text) NTSCFG_NOEXCEPT;
 
     /// Copy the representation of the IPv6 address from the specified
@@ -132,10 +138,12 @@ class Ipv6Address
 
     /// Format the IPv6 address into the specified 'buffer' having the
     /// specified 'capacity'. If the specified 'collapse' flag is true,
-    /// collapse longest successive runs of result matching the regular
-    /// expression '/(^0|:)[:0]{2,}/' with "::", turning the result into the
-    /// canonical textual representation of the address. Return the number
-    /// of bytes written.
+    /// replace the first longest run of two or more groups of zeros with
+    /// "::", turning the result into the canonical textual representation of
+    /// the address described in RFC 5952 section 4. Return the number of
+    /// bytes written, not including the null terminator. If 'capacity' is
+    /// not greater than 'MAX_TEXT_LENGTH', write an empty string if
+    /// 'capacity > 0' and return 0.
     bsl::size_t format(char*       buffer,
                        bsl::size_t capacity,
                        bool        collapse = true) const NTSCFG_NOEXCEPT;

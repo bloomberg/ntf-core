@@ -29,7 +29,7 @@ namespace ntsa {
 class Ipv6ScopeIdTest
 {
   public:
-    // TODO
+    // Test parsing, including invalid input.
     static void verifyCase1();
 
     // TODO
@@ -43,19 +43,30 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6ScopeIdTest::verifyCase1)
         bsl::uint16_t d_value;
         bool          d_success;
     } DATA[] = {
-        {    "0",     0,  true},
-        {    "1",     1,  true},
-        {   "12",    12,  true},
-        {  "123",   123,  true},
-        {"28588", 28588,  true},
-        {"65535", 65535,  true},
-        {   "-1",     0, false},
-        {"65536",     0, false}
+        {                   "0",     0,  true},
+        {                   "1",     1,  true},
+        {                  "12",    12,  true},
+        {                 "123",   123,  true},
+        {               "28588", 28588,  true},
+        {               "65535", 65535,  true},
+        {               "00001",     1,  true},
+        {                  "-1",     0, false},
+        {               "65536",     0, false},
+        {                    "",     0, false},
+        {                  "+1",     0, false},
+        {                  " 1",     0, false},
+        {                  "1 ",     0, false},
+        {                  "1a",     0, false},
+        {              "655350",     0, false},
+        {"18446744073709551617",     0, false}
     };
 
     enum { NUM_DATA = sizeof(DATA) / sizeof(DATA[0]) };
 
     for (bsl::size_t i = 0; i < NUM_DATA; ++i) {
+        NTSCFG_TEST_LOG_DEBUG << "Testing text = '" << DATA[i].d_text << "'"
+                              << NTSCFG_TEST_LOG_END;
+
         ntsa::Ipv6ScopeId scopeId;
         bool              result =
             ntsa::Ipv6ScopeIdUtil::parse(&scopeId,
@@ -68,6 +79,20 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6ScopeIdTest::verifyCase1)
         else {
             NTSCFG_TEST_FALSE(result);
         }
+    }
+
+    {
+        // Only the specified number of characters are read: the source need
+        // not be null-terminated.
+
+        const char k_SOURCE[] = "1239";
+
+        ntsa::Ipv6ScopeId scopeId = 0;
+
+        NTSCFG_TEST_TRUE(ntsa::Ipv6ScopeIdUtil::parse(&scopeId, k_SOURCE, 3));
+        NTSCFG_TEST_EQ(scopeId, 123);
+
+        NTSCFG_TEST_FALSE(ntsa::Ipv6ScopeIdUtil::parse(&scopeId, k_SOURCE, 0));
     }
 }
 

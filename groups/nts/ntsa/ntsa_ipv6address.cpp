@@ -96,107 +96,132 @@ bool Ipv6Address::parse(const bslstl::StringRef& text) NTSCFG_NOEXCEPT
 
     this->reset();
 
-    const char* textData = text.data();
-    bsl::size_t textSize = text.size();
+    // The text has the form "<address>[%<scope-id>]". The address is either
+    // eight groups of one to four hexadecimal digits separated by single
+    // colons, or at most seven such groups with a single "::" standing in for
+    // one or more groups of zeros, as described in RFC 4291 section 2.2.
+    // Addresses with an embedded IPv4 address, e.g. "::ffff:1.2.3.4", are not
+    // supported.
 
-    if (textSize < 2) {
-        return false;
+    const char* const begin = text.data();
+    const char* const end   = begin + text.size();
+
+    const char* addressEnd = begin;
+    while (addressEnd != end && *addressEnd != '%') {
+        ++addressEnd;
     }
 
-    if (textSize > 39) {
-        return false;
-    }
+    bsl::uint16_t group[8];
+    bsl::size_t   numGroups = 0;
+    bool          hasGap    = false;
+    bsl::size_t   gapIndex  = 0;
 
-    bsl::uint16_t groupValue  = 0;
-    bsl::size_t   outputIndex = 0;
-    bsl::size_t   skipIndex   = 0;
-    bool          colonFound  = false;
+    const char* current = begin;
 
-    for (bsl::size_t i = 1; i < textSize; ++i) {
-        if (textData[i] == ':') {
-            colonFound = true;
-            if (textData[i - 1] == ':') {
-                skipIndex = 14;
-            }
-            else if (skipIndex > 0) {
-                skipIndex -= 2;
-            }
+    if (current != addressEnd && *current == ':') {
+        ++current;
+        if (current == addressEnd || *current != ':') {
+            return false;
         }
+
+        ++current;
+        hasGap = true;
     }
 
-    if (!colonFound) {
-        return false;
-    }
+    while (current != addressEnd) {
+        if (numGroups == 8) {
+            return false;
+        }
 
-    bsl::size_t percentIndex = 0;
+        bsl::uint16_t value     = 0;
+        bsl::size_t   numDigits = 0;
 
-    for (bsl::size_t i = 0; i < textSize && outputIndex < 16; ++i) {
-        if (textData[i] == ':') {
-            d_value.d_asBytes[outputIndex + 0] =
-                static_cast<bsl::uint8_t>(groupValue >> 8);
+        while (current != addressEnd && *current != ':') {
+            const char    ch = *current;
+            bsl::uint16_t digit;
 
-            d_value.d_asBytes[outputIndex + 1] =
-                static_cast<bsl::uint8_t>(groupValue);
-
-            groupValue = 0;
-
-            if (skipIndex > 0 && i > 0 && textData[i - 1] == ':') {
-                outputIndex = skipIndex;
+            if (ch >= '0' && ch <= '9') {
+                digit = static_cast<bsl::uint16_t>(ch - '0');
+            }
+            else if (ch >= 'a' && ch <= 'f') {
+                digit = static_cast<bsl::uint16_t>(ch - 'a' + 10);
+            }
+            else if (ch >= 'A' && ch <= 'F') {
+                digit = static_cast<bsl::uint16_t>(ch - 'A' + 10);
             }
             else {
-                outputIndex += 2;
-            }
-        }
-        else if (textData[i] == '%') {
-            if (i == 0) {
                 return false;
             }
 
-            percentIndex = i;
-            break;
-        }
-        else {
-            bsl::uint8_t chr = static_cast<bsl::uint8_t>(textData[i]);
-            bsl::uint8_t val;
-            {
-                chr |= 0x20;
-
-                if (chr >= '0' && chr <= '9') {
-                    val = static_cast<bsl::uint8_t>(chr - '0');
-                }
-                else if (chr >= 'a' && chr <= 'f') {
-                    val = static_cast<bsl::uint8_t>((chr - 'a') + 10);
-                }
-                else {
-                    return false;
-                }
+            if (++numDigits > 4) {
+                return false;
             }
 
-            groupValue = static_cast<bsl::uint16_t>(groupValue << 4);
-            groupValue = static_cast<bsl::uint16_t>(groupValue | val);
+            value = static_cast<bsl::uint16_t>((value << 4) | digit);
+            ++current;
         }
 
-        if (textData[i] == 0) {
+        if (numDigits == 0) {
+            return false;
+        }
+
+        group[numGroups++] = value;
+
+        if (current == addressEnd) {
             break;
+        }
+
+        ++current;
+
+        if (current == addressEnd) {
+            return false;
+        }
+
+        if (*current == ':') {
+            if (hasGap) {
+                return false;
+            }
+
+            ++current;
+            hasGap   = true;
+            gapIndex = numGroups;
         }
     }
 
-    d_value.d_asBytes[outputIndex + 0] =
-        static_cast<bsl::uint8_t>(groupValue >> 8);
+    if (hasGap ? numGroups > 7 : numGroups != 8) {
+        return false;
+    }
 
-    d_value.d_asBytes[outputIndex + 1] = static_cast<bsl::uint8_t>(groupValue);
+    ntsa::Ipv6ScopeId scopeId = 0;
 
-    if (percentIndex > 0) {
-        bsl::size_t scopeIndex = percentIndex + 1;
-        BSLS_ASSERT(textSize >= scopeIndex);
+    if (addressEnd != end) {
+        const char* const scopeBegin = addressEnd + 1;
 
-        if (!ntsa::Ipv6ScopeIdUtil::parse(&d_scopeId,
-                                          textData + scopeIndex,
-                                          textSize - scopeIndex))
+        if (!ntsa::Ipv6ScopeIdUtil::parse(&scopeId,
+                                          scopeBegin,
+                                          end - scopeBegin))
         {
             return false;
         }
     }
+
+    bsl::size_t outputIndex = 0;
+
+    for (bsl::size_t i = 0; i < numGroups; ++i) {
+        if (hasGap && i == gapIndex) {
+            outputIndex += 8 - numGroups;
+        }
+
+        d_value.d_asBytes[2 * outputIndex + 0] =
+            static_cast<bsl::uint8_t>(group[i] >> 8);
+
+        d_value.d_asBytes[2 * outputIndex + 1] =
+            static_cast<bsl::uint8_t>(group[i]);
+
+        ++outputIndex;
+    }
+
+    d_scopeId = scopeId;
 
     return true;
 }
@@ -239,56 +264,72 @@ bsl::size_t Ipv6Address::format(char*       buffer,
         return 0;
     }
 
+    bsl::uint16_t group[8];
+    for (bsl::size_t i = 0; i < 8; ++i) {
+        group[i] = static_cast<bsl::uint16_t>(
+            (static_cast<bsl::uint16_t>(d_value.d_asBytes[2 * i]) << 8) |
+            d_value.d_asBytes[2 * i + 1]);
+    }
+
+    // Find the first longest run of two or more groups of zeros, which is
+    // replaced by "::" as required by RFC 5952 section 4.2.
+
+    bsl::size_t gapBegin = 8;
+    bsl::size_t gapEnd   = 8;
+
+    if (collapse) {
+        bsl::size_t gapLength = 1;
+
+        bsl::size_t i = 0;
+        while (i < 8) {
+            if (group[i] != 0) {
+                ++i;
+                continue;
+            }
+
+            bsl::size_t j = i;
+            while (j < 8 && group[j] == 0) {
+                ++j;
+            }
+
+            if (j - i > gapLength) {
+                gapBegin  = i;
+                gapEnd    = j;
+                gapLength = j - i;
+            }
+
+            i = j;
+        }
+    }
+
+    static const char k_HEX[] = "0123456789abcdef";
+
     char* target = buffer;
 
-    for (bsl::size_t i = 0; i < 16; i += 2) {
-        const bsl::uint8_t v1 = d_value.d_asBytes[i];
-        const bsl::uint8_t v2 = d_value.d_asBytes[i + 1];
-
-        const bsl::uint8_t v1a = v1 >> 4;
-        const bsl::uint8_t v1b = v1 & 0x0F;
-
-        const bsl::uint8_t v2a = v2 >> 4;
-        const bsl::uint8_t v2b = v2 & 0x0F;
-
-        if (v1a != 0) {
-            if (v1a < 10) {
-                *target++ = static_cast<char>('0' + v1a);
-            }
-            else {
-                *target++ = static_cast<char>('a' + (v1a - 10));
-            }
-        }
-
-        if (v1a != 0 || v1b != 0) {
-            if (v1b < 10) {
-                *target++ = static_cast<char>('0' + v1b);
-            }
-            else {
-                *target++ = static_cast<char>('a' + (v1b - 10));
-            }
-        }
-
-        if (v1a != 0 || v1b != 0 || v2a != 0) {
-            if (v2a < 10) {
-                *target++ = static_cast<char>('0' + v2a);
-            }
-            else {
-                *target++ = static_cast<char>('a' + (v2a - 10));
-            }
-        }
-
-        {
-            if (v2b < 10) {
-                *target++ = static_cast<char>('0' + v2b);
-            }
-            else {
-                *target++ = static_cast<char>('a' + (v2b - 10));
-            }
-        }
-
-        if (i != 14) {
+    for (bsl::size_t i = 0; i < 8; ++i) {
+        if (i == gapBegin) {
             *target++ = ':';
+            *target++ = ':';
+
+            i = gapEnd - 1;
+            continue;
+        }
+
+        if (i > 0 && i != gapEnd) {
+            *target++ = ':';
+        }
+
+        const bsl::uint16_t value = group[i];
+
+        bool leading = true;
+        for (int shift = 12; shift >= 0; shift -= 4) {
+            const bsl::uint16_t nibble =
+                static_cast<bsl::uint16_t>((value >> shift) & 0x0F);
+
+            if (nibble != 0 || shift == 0 || !leading) {
+                *target++ = k_HEX[nibble];
+                leading   = false;
+            }
         }
     }
 
@@ -319,34 +360,9 @@ bsl::size_t Ipv6Address::format(char*       buffer,
         }
     }
 
-    *target++ = 0;
+    *target = 0;
 
-    if (collapse) {
-        bsl::size_t i       = 0;
-        bsl::size_t best    = 0;
-        bsl::size_t maximum = 2;
-
-        for (; buffer[i] != 0; ++i) {
-            if (i > 0 && buffer[i] != ':') {
-                continue;
-            }
-
-            bsl::size_t j = bsl::strspn(buffer + i, ":0");
-            if (j > maximum) {
-                best    = i;
-                maximum = j;
-            }
-        }
-
-        if (maximum > 2) {
-            buffer[best] = buffer[best + 1] = ':';
-            bsl::memmove(buffer + best + 2,
-                         buffer + best + maximum,
-                         i - best - maximum + 1);
-        }
-    }
-
-    return bsl::strlen(buffer);
+    return static_cast<bsl::size_t>(target - buffer);
 }
 
 Ipv6Address Ipv6Address::any() NTSCFG_NOEXCEPT

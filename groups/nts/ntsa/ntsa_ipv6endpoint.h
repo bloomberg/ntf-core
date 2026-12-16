@@ -64,7 +64,8 @@ class Ipv6Endpoint
         /// scope ID, if any, enclosed by brackets, if necessary for IPv6
         /// addresses, followed by a colon, followed by the port number, but
         /// not including the null terminator.
-        MAX_TEXT_LENGTH = (1) + (39 + 4) + (1) + (1) + (5)
+        MAX_TEXT_LENGTH =
+            (1) + (ntsa::Ipv6Address::MAX_TEXT_LENGTH) + (1) + (1) + (5)
     };
 
     /// Create a new IP endpoint having a default value.

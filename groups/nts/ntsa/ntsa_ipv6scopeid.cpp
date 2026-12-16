@@ -18,7 +18,7 @@
 #include <bsls_ident.h>
 BSLS_IDENT_RCSID(ntsa_ipv6scopeid_cpp, "$Id$ $CSID$")
 
-#include <bdlb_chartype.h>
+#include <bsl_climits.h>
 #include <bsl_cstdlib.h>
 #include <bsl_cstring.h>
 
@@ -70,43 +70,27 @@ bool Ipv6ScopeIdUtil::parse(ntsa::Ipv6ScopeId* result,
                             const char*        source,
                             bsl::size_t        size)
 {
-    const char* p = source;
-    const char* e = source + size + 1;
-
-    char c;
-
-    if (*p == 0) {
+    if (size == 0) {
         return false;
     }
 
-    c = *p++;
-    while (bdlb::CharType::isSpace(c)) {
-        c = *p++;
-    }
+    bsl::uint32_t value = 0;
 
-    if (c == '-') {
-        return false;
-    }
+    for (bsl::size_t i = 0; i < size; ++i) {
+        const char ch = source[i];
 
-    if (c == '+') {
-        c = *p++;
-    }
-
-    bsl::uint64_t value = 0;
-    while (p != e) {
-        if (!bdlb::CharType::isDigit(c)) {
+        if (ch < '0' || ch > '9') {
             return false;
         }
 
-        value = value * 10 + (c - '0');
-        c     = *p++;
+        value = value * 10 + static_cast<bsl::uint32_t>(ch - '0');
+
+        if (value > USHRT_MAX) {
+            return false;
+        }
     }
 
-    if (value > USHRT_MAX) {
-        return false;
-    }
-
-    *result = static_cast<bsl::uint16_t>(value);
+    *result = static_cast<ntsa::Ipv6ScopeId>(value);
     return true;
 }
 

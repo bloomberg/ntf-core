@@ -51,7 +51,9 @@ struct Ipv6ScopeIdUtil {
 
     /// Load into the specified 'result' the scope ID decoded from the
     /// specified 'source' having the specified 'size'. Return true if the
-    /// 'source' contains a valid port, and false otherwise.
+    /// 'source' contains a valid scope ID, i.e., one or more decimal digits
+    /// whose value is not greater than 65535, and false otherwise. Note that
+    /// 'source' need not be null-terminated.
     static bool parse(ntsa::Ipv6ScopeId* result,
                       const char*        source,
                       bsl::size_t        size);
