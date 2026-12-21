@@ -59,7 +59,13 @@ class Ipv6AddressTest
     // Test formatting.
     static void verifyFormatting();
 
-    // Test parsing.
+    // Test formatting: collapsing runs of zeros as described in RFC 5952.
+    static void verifyFormattingCollapse();
+
+    // Test formatting: the longest representation, including the scope ID.
+    static void verifyFormattingMaximumLength();
+
+    // Test parsing, including invalid input.
     static void verifyParsing();
 
     // Test parsing scope identifiers.
@@ -667,7 +673,7 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyFormatting)
     }
 
     {
-        const char OUTPUT[] = "2001:41c0::645:a65e:60ff:feda:589d";
+        const char OUTPUT[] = "2001:41c0:0:645:a65e:60ff:feda:589d";
 
         const bsl::uint8_t INPUT[16] = {0x20,
                                         0x01,
@@ -728,7 +734,7 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyFormatting)
     }
 
     {
-        const char OUTPUT[] = "2001:41c0::645:a65e:60ff:feda:589d%123";
+        const char OUTPUT[] = "2001:41c0:0:645:a65e:60ff:feda:589d%123";
 
         const bsl::uint8_t INPUT[16] = {0x20,
                                         0x01,
@@ -1131,6 +1137,112 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyFormatting)
     }
 }
 
+NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyFormattingCollapse)
+{
+    struct Data {
+        int           d_line;
+        const char*   d_text;
+        bsl::uint32_t d_scopeId;
+        const char*   d_expected;
+    };
+
+    // clang-format off
+    const Data k_DATA[] = {
+        // Runs of zeros at the start, in the middle, and at the end.
+        { __LINE__, "0:0:0:0:0:0:0:0", 0, "::"            },
+        { __LINE__, "0:0:0:0:0:0:0:1", 0, "::1"           },
+        { __LINE__, "1:0:0:0:0:0:0:0", 0, "1::"           },
+        { __LINE__, "1:0:0:0:0:0:0:1", 0, "1::1"          },
+        { __LINE__, "0:0:1:1:1:1:1:1", 0, "::1:1:1:1:1:1" },
+        { __LINE__, "1:1:1:0:0:1:1:1", 0, "1:1:1::1:1:1"  },
+        { __LINE__, "1:1:1:1:1:1:0:0", 0, "1:1:1:1:1:1::" },
+
+        // A single group of zeros is not collapsed.
+        { __LINE__, "2001:db8:0:1:1:1:1:1", 0, "2001:db8:0:1:1:1:1:1" },
+        { __LINE__, "0:1:1:1:1:1:1:1",      0, "0:1:1:1:1:1:1:1"      },
+        { __LINE__, "1:1:1:1:1:1:1:0",      0, "1:1:1:1:1:1:1:0"      },
+        { __LINE__, "0:1:0:1:0:1:0:1",      0, "0:1:0:1:0:1:0:1"      },
+        { __LINE__, "1:0:1:0:0:1:0:1",      0, "1:0:1::1:0:1"         },
+
+        // The longest run is collapsed.
+        { __LINE__, "1:0:0:1:0:0:0:1",      0, "1:0:0:1::1"      },
+        { __LINE__, "1:0:0:0:1:0:0:1",      0, "1::1:0:0:1"      },
+        { __LINE__, "0:0:1:0:0:0:1:1",      0, "0:0:1::1:1"      },
+        { __LINE__, "2001:db8:0:0:0:1:0:0", 0, "2001:db8::1:0:0" },
+
+        // The first of equally long runs is collapsed.
+        { __LINE__, "2001:db8:0:0:1:0:0:1", 0, "2001:db8::1:0:0:1" },
+        { __LINE__, "0:0:1:0:0:1:1:1",      0, "::1:0:0:1:1:1"     },
+        { __LINE__, "0:0:1:1:1:1:0:0",      0, "::1:1:1:1:0:0"     },
+        { __LINE__, "1:0:0:1:1:1:0:0",      0, "1::1:1:1:0:0"      },
+        { __LINE__, "0:0:0:1:0:0:0:1",      0, "::1:0:0:0:1"       },
+
+        // Scope IDs.
+        { __LINE__, "0:0:0:0:0:0:0:0", 1,           "::%1"                  },
+        { __LINE__, "1:0:1:0:1:0:1:0", 65535,       "1:0:1:0:1:0:1:0%65535" },
+        { __LINE__, "1:0:0:0:0:0:0:0", 4294967295U, "1::%4294967295"        }
+    };
+    // clang-format on
+
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": text = '" << data.d_text << "'"
+                              << " scopeId = " << data.d_scopeId
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::Ipv6Address address;
+        NTSCFG_TEST_TRUE(address.parse(data.d_text));
+        address.setScopeId(data.d_scopeId);
+
+        char              buffer[ntsa::Ipv6Address::MAX_TEXT_LENGTH + 1];
+        const bsl::size_t size = address.format(buffer, sizeof buffer);
+
+        NTSCFG_TEST_EQ(bsl::string(buffer), data.d_expected);
+        NTSCFG_TEST_EQ(size, bsl::strlen(data.d_expected));
+        NTSCFG_TEST_EQ(address.text(), data.d_expected);
+    }
+}
+
+NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyFormattingMaximumLength)
+{
+    const char k_EXPECTED[] =
+        "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295";
+
+    NTSCFG_TEST_EQ(sizeof k_EXPECTED - 1, ntsa::Ipv6Address::MAX_TEXT_LENGTH);
+
+    ntsa::Ipv6Address address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    address.setScopeId(4294967295U);
+
+    {
+        char buffer[ntsa::Ipv6Address::MAX_TEXT_LENGTH + 1];
+        bsl::memset(buffer, 0x7F, sizeof buffer);
+
+        const bsl::size_t size = address.format(buffer, sizeof buffer);
+
+        NTSCFG_TEST_EQ(size, sizeof k_EXPECTED - 1);
+        NTSCFG_TEST_EQ(bsl::strcmp(buffer, k_EXPECTED), 0);
+    }
+
+    {
+        // A buffer that cannot hold the longest representation of any
+        // address is rejected.
+
+        char buffer[ntsa::Ipv6Address::MAX_TEXT_LENGTH];
+        bsl::memset(buffer, 0x7F, sizeof buffer);
+
+        const bsl::size_t size = address.format(buffer, sizeof buffer);
+
+        NTSCFG_TEST_EQ(size, 0);
+        NTSCFG_TEST_EQ(buffer[0], 0);
+    }
+
+    NTSCFG_TEST_EQ(address.text(), k_EXPECTED);
+}
+
 NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyParsing)
 {
     // Microsoft Visual Studio 2013 does not compile the array literal
@@ -1340,6 +1452,203 @@ NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyParsing)
         }
     }
 #endif
+
+    struct Data {
+        int         d_line;
+        const char* d_text;
+        bool        d_success;
+        const char* d_expected;
+    };
+
+    // clang-format off
+    const Data k_DATA[] = {
+        // Unabbreviated.
+        { __LINE__, "1:2:3:4:5:6:7:8", true, "1:2:3:4:5:6:7:8"       },
+        { __LINE__, "0:0:0:0:0:0:0:0", true, "0:0:0:0:0:0:0:0"       },
+        { __LINE__, "AbCd:eF01::9",    true, "abcd:ef01:0:0:0:0:0:9" },
+
+        // Unabbreviated, with four digits in every group.
+        { __LINE__,
+          "0000:0000:0000:0000:0000:0000:0000:0001",
+          true,
+          "0:0:0:0:0:0:0:1" },
+        { __LINE__,
+          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+          true,
+          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" },
+        { __LINE__,
+          "FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF",
+          true,
+          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" },
+
+        // Abbreviated with "::" at the start, in the middle, and at the end.
+        { __LINE__, "::",                true, "0:0:0:0:0:0:0:0"      },
+        { __LINE__, "::1",               true, "0:0:0:0:0:0:0:1"      },
+        { __LINE__, "1::",               true, "1:0:0:0:0:0:0:0"      },
+        { __LINE__, "1::2",              true, "1:0:0:0:0:0:0:2"      },
+        { __LINE__, "::2:3:4:5:6:7:8",   true, "0:2:3:4:5:6:7:8"      },
+        { __LINE__, "1:2:3:4:5:6:7::",   true, "1:2:3:4:5:6:7:0"      },
+        { __LINE__, "1:2:3::5:6:7:8",    true, "1:2:3:0:5:6:7:8"      },
+        { __LINE__, "1:2:3:4:5:6::8",    true, "1:2:3:4:5:6:0:8"      },
+        { __LINE__, "1::3:4:5:6:7:8",    true, "1:0:3:4:5:6:7:8"      },
+        { __LINE__, "2001:db8::1:0:0:1", true, "2001:db8:0:0:1:0:0:1" },
+
+        // Empty, or no groups.
+        { __LINE__, "",     false, "" },
+        { __LINE__, ":",    false, "" },
+        { __LINE__, ":::",  false, "" },
+        { __LINE__, "::::", false, "" },
+
+        // Too few groups without "::".
+        { __LINE__, "1",             false, "" },
+        { __LINE__, "abc",           false, "" },
+        { __LINE__, "1:2",           false, "" },
+        { __LINE__, "a:b",           false, "" },
+        { __LINE__, "1:2:3:4:5:6:7", false, "" },
+
+        // Too many groups.
+        { __LINE__, "1:2:3:4:5:6:7:8:9",    false, "" },
+        { __LINE__, "1:2:3:4:5:6:7:8:9:10", false, "" },
+        { __LINE__, "1:2:3:4::5:6:7:8",     false, "" },
+        { __LINE__, "::1:2:3:4:5:6:7:8",    false, "" },
+        { __LINE__, "1:2:3:4:5:6:7:8::",    false, "" },
+
+        // A single colon at the start or end.
+        { __LINE__, "1:",               false, "" },
+        { __LINE__, ":1",               false, "" },
+        { __LINE__, ":1::",             false, "" },
+        { __LINE__, "::1:",             false, "" },
+        { __LINE__, "1:2:3:4:5:6:7:",   false, "" },
+        { __LINE__, ":1:2:3:4:5:6:7",   false, "" },
+        { __LINE__, "1:2:3:4:5:6:7:8:", false, "" },
+        { __LINE__, ":1:2:3:4:5:6:7:8", false, "" },
+
+        // Three or more successive colons.
+        { __LINE__, ":::1",   false, "" },
+        { __LINE__, "1:::",   false, "" },
+        { __LINE__, "1:::2",  false, "" },
+        { __LINE__, "1::::2", false, "" },
+
+        // More than one "::".
+        { __LINE__, "1::2::3",  false, "" },
+        { __LINE__, "::1::",    false, "" },
+        { __LINE__, "::1::2",   false, "" },
+        { __LINE__, "1::2:3::", false, "" },
+
+        // Groups having more than four digits.
+        { __LINE__, "12345::1",                                 false, "" },
+        { __LINE__, "1::12345",                                 false, "" },
+        { __LINE__, "00000::1",                                 false, "" },
+        { __LINE__, "::00000",                                  false, "" },
+        { __LINE__, "0000:0000:0000:0000:0000:0000:00000",      false, "" },
+        { __LINE__, "0000:0000:0000:0000:0000:0000:0000:00001", false, "" },
+
+        // Invalid characters.
+        { __LINE__, "g::1",    false, "" },
+        { __LINE__, "1::g",    false, "" },
+        { __LINE__, " ::1",    false, "" },
+        { __LINE__, "::1 ",    false, "" },
+        { __LINE__, ":: 1",    false, "" },
+        { __LINE__, "-1::",    false, "" },
+        { __LINE__, "+1::",    false, "" },
+        { __LINE__, "0x1::",   false, "" },
+        { __LINE__, "1:-2::",  false, "" },
+        { __LINE__, "1.2.3.4", false, "" },
+
+        // Scope IDs.
+        { __LINE__, "::1%1",             true, "0:0:0:0:0:0:0:1%1"     },
+        { __LINE__, "::1%00001",         true, "0:0:0:0:0:0:0:1%1"     },
+        { __LINE__, "::1%65535",         true, "0:0:0:0:0:0:0:1%65535" },
+        { __LINE__, "::1%65536",         true, "0:0:0:0:0:0:0:1%65536" },
+        { __LINE__,
+          "::1%4294967295",
+          true,
+          "0:0:0:0:0:0:0:1%4294967295" },
+        { __LINE__, "::1%0",             true, "0:0:0:0:0:0:0:1"       },
+        { __LINE__, "::%1",              true, "0:0:0:0:0:0:0:0%1"     },
+        { __LINE__, "1:2:3:4:5:6:7:8%1", true, "1:2:3:4:5:6:7:8%1"     },
+
+        // Scope IDs following the longest address.
+        { __LINE__,
+          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295",
+          true,
+          "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295" },
+
+        // Invalid scope IDs.
+        { __LINE__, "%1",                       false, "" },
+        { __LINE__, "1%1",                      false, "" },
+        { __LINE__, "1:%1",                     false, "" },
+        { __LINE__, "::1%",                     false, "" },
+        { __LINE__, "::1%%1",                   false, "" },
+        { __LINE__, "::1%1%2",                  false, "" },
+        { __LINE__, "::1%a",                    false, "" },
+        { __LINE__, "::1%+1",                   false, "" },
+        { __LINE__, "::1%-1",                   false, "" },
+        { __LINE__, "::1% 1",                   false, "" },
+        { __LINE__, "::1%1 ",                   false, "" },
+        { __LINE__, "::1%4294967296",           false, "" },
+        { __LINE__, "::1%18446744073709551617", false, "" },
+
+        // Valid according to RFC 4291 section 2.2, but not supported.
+        { __LINE__, "::ffff:1.2.3.4",      false, "" },
+        { __LINE__, "::1.2.3.4",           false, "" },
+        { __LINE__, "1:2:3:4:5:6:1.2.3.4", false, "" }
+    };
+    // clang-format on
+
+    const bsl::size_t k_DATA_COUNT = sizeof(k_DATA) / sizeof(k_DATA[0]);
+
+    for (bsl::size_t i = 0; i < k_DATA_COUNT; ++i) {
+        const Data& data = k_DATA[i];
+
+        NTSCFG_TEST_LOG_DEBUG << "Testing line " << data.d_line
+                              << ": text = '" << data.d_text << "'"
+                              << NTSCFG_TEST_LOG_END;
+
+        ntsa::Ipv6Address address;
+        address.setScopeId(1);
+
+        const bool success = address.parse(data.d_text);
+        NTSCFG_TEST_EQ(success, data.d_success);
+
+        if (!success) {
+            NTSCFG_TEST_EQ(address, ntsa::Ipv6Address());
+            NTSCFG_TEST_EQ(address.scopeId(), 0);
+            continue;
+        }
+
+        char buffer[ntsa::Ipv6Address::MAX_TEXT_LENGTH + 1];
+        address.format(buffer, sizeof buffer, false);
+        NTSCFG_TEST_EQ(bsl::string(buffer), data.d_expected);
+
+        ntsa::Ipv6Address reparsed;
+        NTSCFG_TEST_TRUE(reparsed.parse(address.text()));
+        NTSCFG_TEST_EQ(reparsed, address);
+    }
+
+    {
+        // Characters after an embedded null character are not ignored.
+
+        const char k_TEXT[] = "::1\0:2";
+
+        ntsa::Ipv6Address address;
+        NTSCFG_TEST_FALSE(
+            address.parse(bslstl::StringRef(k_TEXT, sizeof k_TEXT - 1)));
+        NTSCFG_TEST_FALSE(address.parse(bslstl::StringRef("::1\0", 4)));
+    }
+
+    {
+        // The text need not be null-terminated.
+
+        const char k_TEXT[] = "1::23%45";
+
+        ntsa::Ipv6Address address;
+        NTSCFG_TEST_TRUE(address.parse(bslstl::StringRef(k_TEXT, 4)));
+        NTSCFG_TEST_EQ(address.text(), "1::2");
+
+        NTSCFG_TEST_TRUE(address.parse(bslstl::StringRef(k_TEXT, 7)));
+        NTSCFG_TEST_EQ(address.text(), "1::23%4");
+    }
 }
 
 NTSCFG_TEST_FUNCTION(ntsa::Ipv6AddressTest::verifyParsingScopeId)

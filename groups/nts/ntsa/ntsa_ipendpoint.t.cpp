@@ -45,6 +45,9 @@ class IpEndpointTest
 
     // TODO
     static void verifyCase4();
+
+    // Test formatting: the longest representation, including the scope ID.
+    static void verifyFormattingMaximumLength();
 };
 
 NTSCFG_TEST_FUNCTION(ntsa::IpEndpointTest::verifyCase1)
@@ -157,6 +160,29 @@ NTSCFG_TEST_FUNCTION(ntsa::IpEndpointTest::verifyCase4)
     for (bsl::size_t i = 0; i < e1.size(); ++i) {
         NTSCFG_TEST_EQ(e2[i], e1[i]);
     }
+}
+
+NTSCFG_TEST_FUNCTION(ntsa::IpEndpointTest::verifyFormattingMaximumLength)
+{
+    const char k_EXPECTED[] =
+        "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535";
+
+    NTSCFG_TEST_EQ(sizeof k_EXPECTED - 1, ntsa::IpEndpoint::MAX_TEXT_LENGTH);
+
+    ntsa::Ipv6Address address("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    address.setScopeId(4294967295U);
+
+    ntsa::IpEndpoint ipEndpoint(address, 65535);
+
+    char buffer[ntsa::IpEndpoint::MAX_TEXT_LENGTH + 1];
+    bsl::memset(buffer, 0x7F, sizeof buffer);
+
+    const bsl::size_t size = ipEndpoint.format(buffer, sizeof buffer);
+
+    NTSCFG_TEST_EQ(size, sizeof k_EXPECTED - 1);
+    NTSCFG_TEST_EQ(bsl::strcmp(buffer, k_EXPECTED), 0);
+
+    NTSCFG_TEST_EQ(ipEndpoint.text(), k_EXPECTED);
 }
 
 }  // close namespace ntsa
