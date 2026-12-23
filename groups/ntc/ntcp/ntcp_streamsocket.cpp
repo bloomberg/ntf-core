@@ -268,6 +268,7 @@ void StreamSocket::processSocketReceived(const ntsa::Error&          error,
     }
     else {
         NTCP_STREAMSOCKET_LOG_RECEIVE_RESULT(context);
+        d_totalBytesReceived += context.bytesReceived();
         this->privateCompleteReceive(self,
                                      context.bytesReceivable(),
                                      context.bytesReceived());
@@ -306,6 +307,7 @@ void StreamSocket::processSocketSent(const ntsa::Error&       error,
     }
     else {
         NTCP_STREAMSOCKET_LOG_SEND_RESULT(context);
+        d_totalBytesSent += context.bytesSent();
         this->privateCompleteSend(self, context.bytesSent());
     }
 
@@ -4098,6 +4100,8 @@ StreamSocket::StreamSocket(
 , d_deferredCall()
 , d_closeCallback(bslma::Default::allocator(basicAllocator))
 , d_deferredCalls(bslma::Default::allocator(basicAllocator))
+, d_totalBytesSent(0)
+, d_totalBytesReceived(0)
 , d_allocator_p(bslma::Default::allocator(basicAllocator))
 {
     d_sendQueue.setData(d_dataPool_sp->createOutgoingBlob());
@@ -6389,14 +6393,14 @@ bsl::size_t StreamSocket::writeQueueHighWatermark() const
 
 bsl::size_t StreamSocket::totalBytesSent() const
 {
-    // TODO
-    return 0;
+    LockGuard lock(&d_mutex);
+    return d_totalBytesSent;
 }
 
 bsl::size_t StreamSocket::totalBytesReceived() const
 {
-    // TODO
-    return 0;
+    LockGuard lock(&d_mutex);
+    return d_totalBytesReceived;
 }
 
 bsls::TimeInterval StreamSocket::currentTime() const
