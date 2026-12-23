@@ -156,6 +156,8 @@ class StreamSocket : public ntci::StreamSocket,
     bsl::function<void()>                      d_deferredCall;
     ntci::CloseCallback                        d_closeCallback;
     ntci::Executor::FunctorSequence            d_deferredCalls;
+    bsl::size_t                                d_totalBytesSent;
+    bsl::size_t                                d_totalBytesReceived;
     bslma::Allocator*                          d_allocator_p;
 
   private:

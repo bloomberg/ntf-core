@@ -59,11 +59,18 @@ NTSCFG_TEST_FUNCTION(ntcf::TestTest::verify)
                    serverStreamSocket->sourceEndpoint().text().c_str(),
                    serverStreamSocket->remoteEndpoint().text().c_str());
 
+    NTSCFG_TEST_EQ(clientStreamSocket->totalBytesSent(), 0);
+    NTSCFG_TEST_EQ(clientStreamSocket->totalBytesReceived(), 0);
+    NTSCFG_TEST_EQ(serverStreamSocket->totalBytesSent(), 0);
+    NTSCFG_TEST_EQ(serverStreamSocket->totalBytesReceived(), 0);
+
+    const bsl::size_t k_NUM_TRANSFERS = 2;
+
     // Send data from the client to the server.
 
     const char CLIENT_DATA[] = "Hello, server!";
 
-    {
+    for (bsl::size_t transfer = 1; transfer <= k_NUM_TRANSFERS; ++transfer) {
         ntci::SendFuture sendFuture;
         error = clientStreamSocket->send(
             ntsa::Data(ntsa::ConstBuffer(CLIENT_DATA, sizeof CLIENT_DATA - 1)),
@@ -77,11 +84,10 @@ NTSCFG_TEST_FUNCTION(ntcf::TestTest::verify)
 
         NTSCFG_TEST_EQ(sendResult.event().type(),
                        ntca::SendEventType::e_COMPLETE);
-    }
 
-    // Receive data at the server from the client.
+        const bsl::size_t totalBytes = transfer * (sizeof CLIENT_DATA - 1);
+        NTSCFG_TEST_EQ(clientStreamSocket->totalBytesSent(), totalBytes);
 
-    {
         ntca::ReceiveOptions receiveOptions;
         receiveOptions.setSize(sizeof CLIENT_DATA - 1);
 
@@ -95,13 +101,14 @@ NTSCFG_TEST_FUNCTION(ntcf::TestTest::verify)
 
         NTSCFG_TEST_EQ(receiveResult.event().type(),
                        ntca::ReceiveEventType::e_COMPLETE);
+        NTSCFG_TEST_EQ(serverStreamSocket->totalBytesReceived(), totalBytes);
     }
 
     // Send data from the server to the client.
 
     const char SERVER_DATA[] = "Hello, client!";
 
-    {
+    for (bsl::size_t transfer = 1; transfer <= k_NUM_TRANSFERS; ++transfer) {
         ntci::SendFuture sendFuture;
         error = serverStreamSocket->send(
             ntsa::Data(ntsa::ConstBuffer(SERVER_DATA, sizeof SERVER_DATA - 1)),
@@ -115,11 +122,10 @@ NTSCFG_TEST_FUNCTION(ntcf::TestTest::verify)
 
         NTSCFG_TEST_EQ(sendResult.event().type(),
                        ntca::SendEventType::e_COMPLETE);
-    }
 
-    // Receive data at the client from the server.
+        const bsl::size_t totalBytes = transfer * (sizeof SERVER_DATA - 1);
+        NTSCFG_TEST_EQ(serverStreamSocket->totalBytesSent(), totalBytes);
 
-    {
         ntca::ReceiveOptions receiveOptions;
         receiveOptions.setSize(sizeof SERVER_DATA - 1);
 
@@ -133,6 +139,7 @@ NTSCFG_TEST_FUNCTION(ntcf::TestTest::verify)
 
         NTSCFG_TEST_EQ(receiveResult.event().type(),
                        ntca::ReceiveEventType::e_COMPLETE);
+        NTSCFG_TEST_EQ(clientStreamSocket->totalBytesReceived(), totalBytes);
     }
 }
 
